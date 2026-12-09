@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <title>Fouloscopie — Fond d'écran</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐦</text></svg>">
-  <script src="https://cdn.jsdelivr.net/npm/pixi.js@7.4.2/dist/pixi.min.js"></script>
+  <script src="lib/pixi.min.js"></script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { overflow: hidden; background: #04030e; }
@@ -20,9 +20,9 @@
 <body>
 <div id="hint">FOULOSCOPIE · fouloscopie.marlefebvre.com</div>
 <script>
-// ── Paramètres fixes (preset Étourneaux) ─────────────────────────
+// ── Paramètres fixes (preset Défaut — identique à V2) ────────────
 const MAX_N  = 1000;
-const SEP_R  = 30,  SEP_W = 1.5;  // preset Défaut — identique à V2
+const SEP_R  = 30,  SEP_W = 1.5;
 const ALI_R  = 60,  ALI_W = 1.0;
 const COH_R  = 100, COH_W = 1.0;
 const SPEED  = 3.0;
@@ -102,8 +102,6 @@ app.stage.addChild(skySprite);
 
 const world = new PIXI.Container();
 app.stage.addChild(world);
-
-
 
 const birdContainer = new PIXI.ParticleContainer(MAX_N, {
   tint: true, position: true, rotation: true, scale: true, alpha: false,
@@ -190,7 +188,7 @@ function stepPhysics() {
     }
   }
 
-  // Intégration + wrap
+  // Intégration + maintien dans l'écran
   for (let i = 0; i < N; i++) {
     velX[i] += accX[i]; velY[i] += accY[i];
     const vm = Math.sqrt(velX[i]*velX[i]+velY[i]*velY[i]);

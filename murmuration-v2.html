@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Murmuration V2 — Fouloscopie</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐦</text></svg>">
-  <script src="https://cdn.jsdelivr.net/npm/pixi.js@7.4.2/dist/pixi.min.js"></script>
+  <script src="lib/pixi.min.js"></script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -60,8 +60,6 @@
     }
     body.cinema #panel { width: 0 !important; min-width: 0 !important; overflow: hidden; border-color: transparent; }
     body.cinema #canvas-hint { opacity: 0; }
-
-    #cinema-hint { display: none; }
 
     /* ── PANEL ── */
     #panel {
@@ -302,8 +300,6 @@
   </div>
 </div>
 
-<div id="cinema-hint">Appuyez sur C pour quitter le mode cinéma</div>
-
 <aside id="panel">
   <div class="panel-header">
     <a href="index.html" class="back-btn">← Accueil</a>
@@ -498,7 +494,7 @@
 <script>
 // ================================================================
 // FOULOSCOPIE — Murmuration V2 — PIXI.js GPU Edition
-// Reynolds (1986) · Vortex Couzin (2001) · Polarisation Vicsek
+// Reynolds (1986) · Vortex Couzin (2002) · Polarisation Vicsek
 // ================================================================
 
 // ── SoA physique ─────────────────────────────────────────────────
@@ -570,11 +566,16 @@ function screenToWorld(sx, sy) {
   return [(sx - cam.x) / cam.zoom, (sy - cam.y) / cam.zoom];
 }
 
+// Vue d'ensemble : toute la zone visible, quel que soit le facteur de zone
+function resetCam() {
+  cam.x = 0; cam.y = 0; cam.zoom = 1 / worldFactor;
+}
+
 // ── Zone & Scale helpers ─────────────────────────────────────────
 function setWorldFactor(f) {
   worldFactor = f;
   worldW = W * f; worldH = H * f;
-  cam.zoom = 1 / f; cam.x = 0; cam.y = 0;
+  resetCam();
   document.querySelectorAll('#zone-btns .bg-btn').forEach(b =>
     b.classList.toggle('active', +b.dataset.factor === f)
   );
@@ -602,14 +603,6 @@ function initBoid(i, W, H) {
 }
 
 // ── Physics ──────────────────────────────────────────────────────
-function steer(mx, my, speed, w, maxF) {
-  const m = Math.sqrt(mx * mx + my * my);
-  if (m < 0.0001) return [0, 0];
-  let sx = mx / m * speed - 0, sy = my / m * speed - 0;
-  // (caller applies vel subtraction separately)
-  return [sx * w, sy * w];
-}
-
 function stepPhysics(params, predWX, predWY, predActive, flockCX, flockCY, W, H) {
   const sepR2 = params.sepR * params.sepR;
   const aliR2 = params.aliR * params.aliR;
@@ -989,9 +982,6 @@ app.stage.addChild(hudContainer);
 const hudGfx = new PIXI.Graphics();
 hudContainer.addChild(hudGfx);
 
-const textStyle = new PIXI.TextStyle({ fontSize: 12, fill: 0xffffff, fontFamily: 'Segoe UI, system-ui, sans-serif' });
-const smallStyle = new PIXI.TextStyle({ fontSize: 10, fill: 0xffffff, fontFamily: 'Segoe UI, system-ui, sans-serif' });
-
 const phiText  = new PIXI.Text('0.00', new PIXI.TextStyle({ fontSize: 12, fill: 0xffffff, fontFamily: 'Segoe UI, system-ui, sans-serif' }));
 phiText.alpha = 0.7;
 hudContainer.addChild(phiText);
@@ -1004,10 +994,6 @@ const fpsText = new PIXI.Text('', new PIXI.TextStyle({ fontSize: 11, fill: 0xfff
 fpsText.alpha = 0.25;
 hudContainer.addChild(fpsText);
 
-const cinHint = new PIXI.Text('[ C ]  panneau', new PIXI.TextStyle({ fontSize: 12, fill: 0xffffff, fontFamily: 'Segoe UI, system-ui, sans-serif' }));
-cinHint.alpha = 0.45;
-hudContainer.addChild(cinHint);
-
 function positionHUD() {
   // Phi gauge: cx=56, cy=H-52
   const cx = 56, cy = H - 52;
@@ -1018,9 +1004,6 @@ function positionHUD() {
   // FPS bottom centre
   fpsText.x = W / 2 - fpsText.width / 2;
   fpsText.y = H - 22;
-  // Cinema hint top right
-  cinHint.x = W - cinHint.width - 18;
-  cinHint.y = 18;
 }
 
 positionHUD();
@@ -1083,7 +1066,7 @@ app.view.addEventListener('wheel', e => {
 }, { passive: false });
 
 app.view.addEventListener('dblclick', () => {
-  cam.x = 0; cam.y = 0; cam.zoom = 1 / worldFactor;
+  resetCam();
   if (followMode) { g('tog-follow').checked = false; followMode = false; }
 });
 
@@ -1163,14 +1146,8 @@ function drawPolarizationGauge(phi) {
   hudGfx.moveTo(cx, cy);
   hudGfx.lineTo(cx + Math.cos(needleA) * (r - 4), cy + Math.sin(needleA) * (r - 4));
 
-  // "0" and "1" labels drawn via text objects below; phi value via phiText
-
-  // FPS visible en cinéma uniquement (cinHint remplacé par boutons HTML)
-  cinHint.visible = false;
+  // FPS visible en cinéma uniquement (le panneau l'affiche déjà sinon)
   fpsText.visible = cinemaMode;
-
-  // Zoom indicator (via hudGfx too? use a quick text hack via Graphics rect)
-  // Actually handled via existing PIXI.Text objects — skip additional graphics here
 }
 
 // ── Update panel phi bar ──────────────────────────────────────────
@@ -1200,7 +1177,7 @@ function updateStatus(params) {
   } else if (off.length > 0) {
     txt = `Règle${off.length > 1 ? 's' : ''} désactivée${off.length > 1 ? 's' : ''} : ${off.join(', ')}. Observez l'effet sur la formation.`;
   } else if (predMode) {
-    txt = 'Prédateur actif — approchez le curseur pour déclencher le vortex défensif (Ian Couzin, 2001).';
+    txt = 'Prédateur actif — approchez le curseur pour déclencher le vortex défensif (Ian Couzin, 2002).';
   } else if (obsMode) {
     txt = '🪨 Mode obstacles — clic gauche pour poser, clic droit pour supprimer.';
   } else if (followMode && selected >= 0) {
@@ -1244,7 +1221,7 @@ const PRESETS = {
     speed: 15,             // 3.0
   },
   etourneaux: {
-    desc: 'Étourneau sansonnet — alignement dominant sur 7 voisins, séparation serrée, vitesse élevée (d\'après Ballerini et al., 2008).',
+    desc: 'Étourneau sansonnet — alignement dominant, séparation serrée, vitesse élevée. Approximation par rayons : dans la nature, chaque oiseau suit ses 6 à 7 plus proches voisins (Ballerini et al., 2008).',
     sepOn: true,  aliOn: true,  cohOn: true,
     sepR: 24,  sepW: 22,   // 2.2 — évitement de collision très réactif
     aliR: 85,  aliW: 20,   // 2.0 — copie de vélocité sur voisins lointains
@@ -1330,7 +1307,7 @@ function setupUI() {
       selected = Math.floor(N / 2);
       updateSelectedInfo();
     }
-    if (!followMode) { cam.x = 0; cam.y = 0; cam.zoom = 1; }
+    if (!followMode) resetCam();
   });
 
   g('btn-pred').addEventListener('click', () => {
@@ -1388,12 +1365,12 @@ function setupUI() {
     selected = -1; followMode = false;
     g('tog-follow').checked = false;
     g('selected-box').style.display = 'none';
-    cam.x = 0; cam.y = 0; cam.zoom = 1;
+    resetCam();
   });
 
   g('btn-reset').addEventListener('click', () => {
     selected = -1; predMode = false; obsMode = false; obstacles = [];
-    followMode = false; cam.x = 0; cam.y = 0; cam.zoom = 1;
+    followMode = false; resetCam();
     g('tog-follow').checked = false;
     g('btn-pred').classList.remove('active-red');
     g('btn-pred').innerHTML = '🦅 Activer le prédateur <span style="color:#555577;font-size:0.72rem">[P]</span>';
@@ -1419,7 +1396,7 @@ g('btn-cinema').classList.add('active-gold');
 g('btn-cinema').innerHTML = '🎬 Quitter le cinéma <span style="color:#888;font-size:0.72rem">[C]</span>';
 
 // ── Ticker principal ──────────────────────────────────────────────
-app.ticker.add((delta) => {
+app.ticker.add(() => {
   frameCount++;
   const params = pr();
 
@@ -1605,8 +1582,8 @@ app.ticker.add((delta) => {
     }
   }
 
-  // 13. Animate stars
-  if (params.sky) {
+  // 13. Animate stars (visibles uniquement quand le ciel est désactivé)
+  if (!params.sky) {
     for (let i = 0; i < STAR_COUNT; i++) {
       const twinkle = 0.65 + 0.35 * Math.sin(frameCount * 0.015 + starData[i].phase);
       const yFade   = 1 - Math.min(starData[i].y / (H * 0.6), 1) * 0.5;
@@ -1630,15 +1607,7 @@ app.ticker.add((delta) => {
   drawPolarizationGauge(phi);
 
   phiText.text = phi.toFixed(2);
-  phiText.x = 56 - phiText.width / 2;
-  phiText.y = H - 52 + 5;
-  phiLabel.x = 56 - phiLabel.width / 2;
-  phiLabel.y = H - 52 + 19;
-
-  fpsText.x = W / 2 - fpsText.width / 2;
-  fpsText.y = H - 22;
-  cinHint.x = W - cinHint.width - 18;
-  cinHint.y = 18;
+  positionHUD();
 
   // 17. FPS counter
   fpsFrames++;
