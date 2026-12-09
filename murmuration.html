@@ -16,6 +16,7 @@
       font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
       display: flex;
       height: 100vh;
+      height: 100dvh;
       overflow: hidden;
     }
 
@@ -28,7 +29,8 @@
       transition: flex 0s;
     }
     #canvas-wrap.obs-cursor { cursor: crosshair; }
-    #canvas-wrap canvas { display: block; }
+    #canvas-wrap canvas { display: block; touch-action: none; }
+    #canvas-wrap { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 
     #canvas-hint {
       position: absolute;
@@ -38,6 +40,7 @@
       color: rgba(255,255,255,0.14);
       pointer-events: none;
       white-space: nowrap;
+      max-width: calc(100% - 270px); overflow: hidden; text-overflow: ellipsis;
       transition: opacity 0.4s;
     }
 
@@ -281,6 +284,30 @@
       color: #ffd050;
     }
 
+    /* ── VOISINAGE ── */
+    .neigh-block {
+      background: rgba(255,255,255,0.025);
+      border: 1px solid rgba(255,255,255,0.06);
+      border-radius: 10px; padding: 10px 12px; margin-bottom: 10px;
+    }
+    .neigh-block .rule-desc { margin-bottom: 0; }
+    #topo-k-row { margin-top: 9px; margin-bottom: 0; }
+    .slider-row.na { opacity: 0.3; pointer-events: none; }
+
+    /* ── TÉLÉPHONE : le panneau passe sous la simulation ── */
+    @media (max-width: 700px) {
+      body { flex-direction: column; }
+      #panel {
+        width: 100% !important; min-width: 0 !important;
+        height: 48%; flex-shrink: 0;
+        border-left: none; border-top: 1px solid rgba(255,255,255,0.08);
+        transition: height 0.38s cubic-bezier(0.4,0,0.2,1);
+      }
+      body.cinema #panel { height: 0; border-color: transparent; }
+      #canvas-hint { display: none; }
+      #obs-hint { white-space: normal; text-align: center; width: 86%; }
+    }
+
     /* ── COUNTER ── */
     #counter {
       font-size: 0.68rem; color: #333355;
@@ -293,7 +320,7 @@
 <body class="cinema">
 
 <div id="canvas-wrap">
-  <div id="canvas-hint">Clic = inspecter · Molette = zoom · Double-clic = réinitialiser · <kbd style="font-family:inherit">C</kbd> = cinéma</div>
+  <div id="canvas-hint">Clic = inspecter · Glisser = déplacer · Molette = zoom · Double-clic = vue d'ensemble · <kbd style="font-family:inherit">C</kbd> = cinéma</div>
   <div id="obs-hint">🪨 Mode obstacles actif — Clic gauche : ajouter · Clic droit : supprimer</div>
   <div id="hud-btns">
     <button class="hud-btn" id="hud-pred" title="Prédateur [P]">🦅</button>
@@ -326,6 +353,18 @@
   <div class="section">
     <div class="section-label">Règles de Reynolds</div>
 
+    <div class="neigh-block">
+      <div class="rule-head">
+        <div class="rule-name">Plus proches voisins</div>
+        <label class="toggle"><input type="checkbox" id="tog-topo"><div class="tog"></div></label>
+      </div>
+      <div class="rule-desc" id="topo-desc">Désactivé : chaque agent réagit à tous ceux qui se trouvent dans ses rayons de perception.</div>
+      <div class="slider-row" id="topo-k-row">
+        <div class="slider-meta"><span class="slider-name">Nombre de voisins suivis</span><span class="slider-val" id="v-topo-k">7</span></div>
+        <input type="range" id="topo-k" min="1" max="16" value="7">
+      </div>
+    </div>
+
     <div class="rule-block sep" id="block-sep">
       <div class="rule-head">
         <div class="rule-name"><div class="dot" style="background:#ff5a5a"></div>Séparation</div>
@@ -333,7 +372,7 @@
       </div>
       <div class="rule-desc">Chaque agent s'éloigne de ses voisins trop proches pour éviter la collision.</div>
       <div class="slider-row">
-        <div class="slider-meta"><span class="slider-name">Rayon de perception</span><span class="slider-val" id="v-sep-r">30</span></div>
+        <div class="slider-meta"><span class="slider-name">Rayon de perception</span><span class="slider-val" id="v-sep-r">1,5 m</span></div>
         <input type="range" id="sep-r" min="5" max="120" value="30">
       </div>
       <div class="slider-row">
@@ -348,8 +387,8 @@
         <label class="toggle"><input type="checkbox" id="tog-ali" checked><div class="tog"></div></label>
       </div>
       <div class="rule-desc">Chaque agent copie la direction et la vitesse de ses voisins proches.</div>
-      <div class="slider-row">
-        <div class="slider-meta"><span class="slider-name">Rayon de perception</span><span class="slider-val" id="v-ali-r">60</span></div>
+      <div class="slider-row" id="row-ali-r">
+        <div class="slider-meta"><span class="slider-name">Rayon de perception</span><span class="slider-val" id="v-ali-r">3,0 m</span></div>
         <input type="range" id="ali-r" min="10" max="200" value="60">
       </div>
       <div class="slider-row">
@@ -364,8 +403,8 @@
         <label class="toggle"><input type="checkbox" id="tog-coh" checked><div class="tog"></div></label>
       </div>
       <div class="rule-desc">Chaque agent se dirige vers le centre de masse de son groupe local.</div>
-      <div class="slider-row">
-        <div class="slider-meta"><span class="slider-name">Rayon de perception</span><span class="slider-val" id="v-coh-r">100</span></div>
+      <div class="slider-row" id="row-coh-r">
+        <div class="slider-meta"><span class="slider-name">Rayon de perception</span><span class="slider-val" id="v-coh-r">5,0 m</span></div>
         <input type="range" id="coh-r" min="10" max="300" value="100">
       </div>
       <div class="slider-row">
@@ -383,7 +422,7 @@
       <input type="range" id="s-count" min="5" max="3000" value="2500">
     </div>
     <div class="slider-row">
-      <div class="slider-meta"><span class="slider-name">Vitesse maximale</span><span class="slider-val" id="v-speed">3.0</span></div>
+      <div class="slider-meta"><span class="slider-name">Vitesse maximale</span><span class="slider-val" id="v-speed">32 km/h</span></div>
       <input type="range" id="s-speed" min="5" max="30" value="15">
     </div>
   </div>
@@ -398,12 +437,14 @@
       <button class="bg-btn active" data-factor="3">×3</button>
       <button class="bg-btn" data-factor="4">×4</button>
     </div>
+    <div class="ctrl-hint" id="zone-hint" style="margin:-4px 0 10px"></div>
     <div class="ctrl-label" style="font-size:0.72rem;color:#7777aa;margin-bottom:5px;">Taille des oiseaux</div>
     <div class="btn-group" id="scale-btns">
       <button class="bg-btn active" data-divisor="1">÷1</button>
       <button class="bg-btn" data-divisor="2">÷2</button>
       <button class="bg-btn" data-divisor="3">÷3</button>
     </div>
+    <div class="ctrl-hint" style="margin:-4px 0 10px">Échelle : 1 m = 20 px. Les oiseaux sont dessinés plus grands que nature pour rester visibles ; ÷3 ≈ taille réelle d'un étourneau.</div>
     <div class="ctrl-row">
       <span class="ctrl-label">Murs sur les bords</span>
       <label class="toggle"><input type="checkbox" id="tog-walls" checked><div class="tog"></div></label>
@@ -417,7 +458,7 @@
       <span class="ctrl-label">Suivre l'agent sélectionné</span>
       <label class="toggle"><input type="checkbox" id="tog-follow"><div class="tog"></div></label>
     </div>
-    <div class="ctrl-hint">Molette = zoom · Double-clic = vue d'ensemble</div>
+    <div class="ctrl-hint" id="cam-hint">Glisser = déplacer · Molette = zoom · Double-clic = vue d'ensemble</div>
   </div>
 
   <!-- VISUALISATION -->
@@ -433,7 +474,7 @@
       <label class="toggle"><input type="checkbox" id="tog-trails"><div class="tog"></div></label>
     </div>
     <div class="slider-row" id="trail-len-row">
-      <div class="slider-meta"><span class="slider-name">Longueur des traînées</span><span class="slider-val" id="v-trail-len">35</span></div>
+      <div class="slider-meta"><span class="slider-name">Longueur des traînées</span><span class="slider-val" id="v-trail-len">0,6 s</span></div>
       <input type="range" id="s-trail-len" min="8" max="70" value="35">
     </div>
     <div class="ctrl-row">
@@ -469,7 +510,7 @@
     <button class="btn" id="btn-obs">🪨 Mode placement d'obstacles</button>
     <div id="obs-controls" style="display:none">
       <div class="slider-row" style="margin-top:2px;">
-        <div class="slider-meta"><span class="slider-name">Taille de l'obstacle</span><span class="slider-val" id="v-obs-r">40</span></div>
+        <div class="slider-meta"><span class="slider-name">Taille de l'obstacle</span><span class="slider-val" id="v-obs-r">2,0 m</span></div>
         <input type="range" id="obs-r" min="10" max="120" value="40">
       </div>
       <button class="btn" id="btn-clear-obs" style="margin-top:2px">✕ Effacer tous les obstacles</button>
@@ -526,6 +567,18 @@ let mouseScreenX = 0, mouseScreenY = 0;
 // ── Helpers ──────────────────────────────────────────────────────
 const g = id => document.getElementById(id);
 
+// ── Unités réelles ───────────────────────────────────────────────
+// 1 m = 20 px : les voisins volent à environ 1 m les uns des autres et la
+// nuée à une trentaine de km/h, comme chez l'étourneau. La physique reste
+// calculée en pixels et en images à 60 Hz ; seul l'affichage est converti.
+const PX_PER_M = 20;
+const fr     = (v, d) => v.toFixed(d).replace('.', ',');
+const fmtM   = px => fr(px / PX_PER_M, 1) + ' m';
+const fmtKmh = pxPerFrame => Math.round(pxPerFrame * 60 / PX_PER_M * 3.6) + ' km/h';
+
+// Écran tactile (téléphone, tablette) : les consignes affichées changent
+const TOUCH = window.matchMedia('(pointer: coarse)').matches;
+
 function pr() {
   return {
     sepOn   : g('tog-sep').checked,
@@ -539,6 +592,7 @@ function pr() {
     cohW    : +g('coh-w').value / 10,
     count   : +g('s-count').value,
     speed   : +g('s-speed').value / 5,
+    topoK   : g('tog-topo').checked ? +g('topo-k').value : 0,
     obsR    : +g('obs-r').value,
     sky     : g('tog-sky').checked,
     trails  : g('tog-trails').checked,
@@ -565,6 +619,12 @@ function setWorldFactor(f) {
   document.querySelectorAll('#zone-btns .bg-btn').forEach(b =>
     b.classList.toggle('active', +b.dataset.factor === f)
   );
+  updateZoneHint();
+}
+
+function updateZoneHint() {
+  g('zone-hint').textContent =
+    `Zone de vol : ${Math.round(worldW / PX_PER_M)} m × ${Math.round(worldH / PX_PER_M)} m`;
 }
 
 function setBirdScale(divisor) {
@@ -842,6 +902,9 @@ function updateTrails(params, dt) {
   trailsLive = true;
 }
 
+// Voisins topologiques de l'oiseau inspecté (pour le dessin)
+const topoNb = new Int32Array(FouloscopieBoids.MAX_K);
+
 // Environnement transmis au moteur à chaque image
 const env = { W: 0, H: 0, walls: true, obstacles: [], pred: null, vortexDir: 1 };
 const predPos = { x: 0, y: 0 };
@@ -865,6 +928,27 @@ const fpsText = new PIXI.Text('', new PIXI.TextStyle({ fontSize: 11, fill: 0xfff
 fpsText.alpha = 0.25;
 hudContainer.addChild(fpsText);
 
+// Échelle graphique (en bas à droite) : suit le zoom
+const scaleText = new PIXI.Text('', new PIXI.TextStyle({ fontSize: 10, fill: 0xffffff, fontFamily: 'Segoe UI, system-ui, sans-serif' }));
+scaleText.alpha = 0.45;
+hudContainer.addChild(scaleText);
+const SCALE_STEPS = [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500];
+let scaleShown = 0;
+
+function drawScaleBar() {
+  // La plus grande longueur « ronde » qui tient dans 90 px d'écran
+  const pxPerM = PX_PER_M * cam.zoom;
+  let metres = SCALE_STEPS[0];
+  for (const m of SCALE_STEPS) if (m * pxPerM <= 90) metres = m;
+  const len = metres * pxPerM;
+  const x1 = W - 18, x0 = x1 - len, y = H - 20;
+  hudGfx.lineStyle(1.5, 0xffffff, 0.4);
+  hudGfx.moveTo(x0, y - 4); hudGfx.lineTo(x0, y); hudGfx.lineTo(x1, y); hudGfx.lineTo(x1, y - 4);
+  if (metres !== scaleShown) { scaleShown = metres; scaleText.text = fr(metres, metres < 1 ? 1 : 0) + ' m'; }
+  scaleText.x = (x0 + x1) / 2 - scaleText.width / 2;
+  scaleText.y = y - 17;
+}
+
 function positionHUD() {
   // Phi gauge: cx=56, cy=H-52
   const cx = 56, cy = H - 52;
@@ -886,9 +970,19 @@ for (let i = 0; i < N; i++) flock.spawn(i, worldW, worldH);
 
 // ── Resize ────────────────────────────────────────────────────────
 function onResize() {
+  const oldW = worldW, oldH = worldH;
   W = wrap.offsetWidth; H = wrap.offsetHeight;
   worldW = W * worldFactor; worldH = H * worldFactor;
   app.renderer.resize(W, H);
+
+  // La nuée et les obstacles suivent la nouvelle taille de la zone, au lieu
+  // de s'écraser contre un bord
+  if (oldW > 0 && oldH > 0 && (oldW !== worldW || oldH !== worldH)) {
+    const kx = worldW / oldW, ky = worldH / oldH;
+    for (let i = 0; i < N; i++) { posX[i] *= kx; posY[i] *= ky; }
+    for (const o of obstacles) { o.x *= kx; o.y *= ky; }
+    trailsLive = false;
+  }
 
   if (trailA) allocTrails();
 
@@ -896,6 +990,8 @@ function onResize() {
   skyTexture = makeSkyTexture(W, H);
   skySprite.texture = skyTexture;
   skySprite.width = W; skySprite.height = H;
+
+  updateZoneHint();
 
   // Reposition stars
   for (let i = 0; i < STAR_COUNT; i++) {
@@ -920,33 +1016,35 @@ function toggleCinema() {
   setTimeout(onResize, 420);
 }
 
-// ── Événements souris & clavier ───────────────────────────────────
-app.view.addEventListener('mousemove', e => {
-  const rect = app.view.getBoundingClientRect();
-  mouseScreenX = (e.clientX - rect.left) * (W / rect.width);
-  mouseScreenY = (e.clientY - rect.top)  * (H / rect.height);
-});
+// ── Pointeur (souris, doigt, stylet) & clavier ────────────────────
+// Un doigt ou la souris : toucher = inspecter, glisser = déplacer la vue.
+// Deux doigts : pincer pour zoomer. Double toucher : vue d'ensemble.
+// En mode prédateur, le doigt guide le rapace au lieu de déplacer la vue.
+const pointers = new Map();      // doigts posés : id → { x, y }
+let gesture    = null;           // geste en cours
+let lastTap    = { t: 0, x: 0, y: 0 };
+let pressTimer = 0, pressDone = 0;
+const TAP_SLOP = 8;              // px de tolérance avant qu'un toucher devienne un glisser
 
-app.view.addEventListener('wheel', e => {
-  e.preventDefault();
-  if (followMode) return;
-  const factor  = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+function viewXY(e) {
+  const rect = app.view.getBoundingClientRect();
+  return [(e.clientX - rect.left) * (W / rect.width), (e.clientY - rect.top) * (H / rect.height)];
+}
+
+function stopFollow() {
+  if (followMode) { g('tog-follow').checked = false; followMode = false; }
+}
+
+function zoomAt(sx, sy, factor) {
   const newZoom = Math.max(0.15, Math.min(6, cam.zoom * factor));
   const r = newZoom / cam.zoom;
-  cam.x = mouseScreenX - (mouseScreenX - cam.x) * r;
-  cam.y = mouseScreenY - (mouseScreenY - cam.y) * r;
+  cam.x = sx - (sx - cam.x) * r;
+  cam.y = sy - (sy - cam.y) * r;
   cam.zoom = newZoom;
-}, { passive: false });
+}
 
-app.view.addEventListener('dblclick', () => {
-  resetCam();
-  if (followMode) { g('tog-follow').checked = false; followMode = false; }
-});
-
-app.view.addEventListener('click', e => {
-  const rect = app.view.getBoundingClientRect();
-  const sx = (e.clientX - rect.left) * (W / rect.width);
-  const sy = (e.clientY - rect.top)  * (H / rect.height);
+// Toucher simple : poser un obstacle, ou inspecter l'oiseau le plus proche
+function tapAt(sx, sy) {
   const [wx, wy] = screenToWorld(sx, sy);
 
   if (obsMode) {
@@ -954,7 +1052,6 @@ app.view.addEventListener('click', e => {
     return;
   }
 
-  // Find nearest boid
   let minD = Infinity, closest = -1;
   for (let i = 0; i < N; i++) {
     const dx = posX[i] - wx, dy = posY[i] - wy;
@@ -962,22 +1059,18 @@ app.view.addEventListener('click', e => {
     if (d < minD) { minD = d; closest = i; }
   }
 
-  if (minD < 35 / cam.zoom) {
+  if (minD < (TOUCH ? 48 : 35) / cam.zoom) {
     selected = (selected === closest) ? -1 : closest;
-    if (selected === -1 && followMode) { g('tog-follow').checked = false; followMode = false; }
+    if (selected === -1) stopFollow();
   } else {
     selected = -1;
-    if (followMode) { g('tog-follow').checked = false; followMode = false; }
+    stopFollow();
   }
   updateSelectedInfo();
-});
+}
 
-app.view.addEventListener('contextmenu', e => {
-  e.preventDefault();
+function removeObstacleAt(sx, sy) {
   if (!obsMode || obstacles.length === 0) return;
-  const rect = app.view.getBoundingClientRect();
-  const sx = (e.clientX - rect.left) * (W / rect.width);
-  const sy = (e.clientY - rect.top)  * (H / rect.height);
   const [wx, wy] = screenToWorld(sx, sy);
   let minD = Infinity, minI = -1;
   obstacles.forEach((obs, i) => {
@@ -985,7 +1078,102 @@ app.view.addEventListener('contextmenu', e => {
     if (d < minD) { minD = d; minI = i; }
   });
   if (minI >= 0 && minD < obstacles[minI].r + 20) obstacles.splice(minI, 1);
+}
+
+function pinchState() {
+  const [a, b] = [...pointers.values()];
+  return { type: 'pinch', dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+}
+
+app.view.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  const [x, y] = viewXY(e);
+  mouseScreenX = x; mouseScreenY = y;
+  try { app.view.setPointerCapture(e.pointerId); } catch (err) { /* pointeur déjà relâché */ }
+  pointers.set(e.pointerId, { x, y });
+  clearTimeout(pressTimer);
+
+  if (pointers.size === 1) {
+    gesture = { type: 'tap', x0: x, y0: y, moved: false };
+    // Appui long sur un obstacle : le supprimer (équivalent tactile du clic droit)
+    if (e.pointerType !== 'mouse' && obsMode) {
+      pressTimer = setTimeout(() => {
+        if (!gesture || gesture.type !== 'tap' || gesture.moved) return;
+        removeObstacleAt(x, y);
+        gesture.moved = true;
+        pressDone = performance.now();
+      }, 550);
+    }
+  } else if (pointers.size === 2) {
+    gesture = pinchState();
+  }
 });
+
+app.view.addEventListener('pointermove', e => {
+  const [x, y] = viewXY(e);
+  if (e.isPrimary) { mouseScreenX = x; mouseScreenY = y; }
+  const p = pointers.get(e.pointerId);
+  if (!p || !gesture) return;
+  const dx = x - p.x, dy = y - p.y;
+  p.x = x; p.y = y;
+
+  if (gesture.type === 'pinch' && pointers.size === 2) {
+    const now = pinchState();
+    if (!followMode) {
+      zoomAt(now.mx, now.my, now.dist / gesture.dist);
+      cam.x += now.mx - gesture.mx; cam.y += now.my - gesture.my;
+    }
+    gesture = now;
+  } else if (gesture.type === 'tap') {
+    if (!gesture.moved && Math.hypot(x - gesture.x0, y - gesture.y0) > TAP_SLOP) {
+      gesture.moved = true;
+      clearTimeout(pressTimer);
+    }
+    const guidesPredator = predMode && e.pointerType !== 'mouse';
+    if (gesture.moved && !gesture.locked && !followMode && !guidesPredator) { cam.x += dx; cam.y += dy; }
+  }
+});
+
+function pointerEnd(e) {
+  if (!pointers.delete(e.pointerId)) return;
+  clearTimeout(pressTimer);
+  const g0 = gesture;
+  // Après un pincement, le doigt restant ne doit ni déplacer ni sélectionner
+  gesture = pointers.size === 0 ? null : { type: 'tap', x0: 0, y0: 0, moved: true, locked: true };
+  if (e.type !== 'pointerup' || !g0 || g0.type !== 'tap' || g0.moved) return;
+
+  const [x, y] = viewXY(e);
+  const now = performance.now();
+  if (now - lastTap.t < 320 && Math.hypot(x - lastTap.x, y - lastTap.y) < 30) {
+    // Double toucher / double-clic : vue d'ensemble
+    resetCam();
+    stopFollow();
+    lastTap.t = 0;
+  } else {
+    tapAt(x, y);
+    lastTap = { t: now, x, y };
+  }
+}
+app.view.addEventListener('pointerup', pointerEnd);
+app.view.addEventListener('pointercancel', pointerEnd);
+
+app.view.addEventListener('wheel', e => {
+  e.preventDefault();
+  if (followMode) return;
+  zoomAt(mouseScreenX, mouseScreenY, e.deltaY < 0 ? 1.12 : 1 / 1.12);
+}, { passive: false });
+
+app.view.addEventListener('contextmenu', e => {
+  e.preventDefault();
+  if (performance.now() - pressDone < 900) return;   // déjà traité par l'appui long
+  const [x, y] = viewXY(e);
+  removeObstacleAt(x, y);
+});
+
+if (TOUCH) {
+  g('obs-hint').textContent = '🪨 Mode obstacles actif — Toucher : ajouter · Appui long : supprimer';
+  g('cam-hint').textContent = 'Glisser = déplacer · Pincer = zoom · Double toucher = vue d\'ensemble';
+}
 
 document.addEventListener('keydown', e => {
   if (e.key === 'c' || e.key === 'C') toggleCinema();
@@ -1050,9 +1238,10 @@ function updateStatus(params) {
   } else if (off.length > 0) {
     txt = `Règle${off.length > 1 ? 's' : ''} désactivée${off.length > 1 ? 's' : ''} : ${off.join(', ')}. Observez l'effet sur la formation.`;
   } else if (predMode) {
-    txt = 'Prédateur actif — approchez le curseur pour déclencher le vortex défensif (Ian Couzin, 2002).';
+    txt = `Prédateur actif — approchez ${TOUCH ? 'le doigt' : 'le curseur'} de la nuée pour déclencher le vortex défensif (Ian Couzin, 2002).`;
   } else if (obsMode) {
-    txt = '🪨 Mode obstacles — clic gauche pour poser, clic droit pour supprimer.';
+    txt = TOUCH ? '🪨 Mode obstacles — touchez pour poser, appui long pour supprimer.'
+                : '🪨 Mode obstacles — clic gauche pour poser, clic droit pour supprimer.';
   } else if (followMode && selected >= 0) {
     txt = "📍 Mode focus — la caméra suit l'agent sélectionné.";
   } else if (selected >= 0) {
@@ -1060,6 +1249,7 @@ function updateStatus(params) {
   } else {
     const order = phi > 0.85 ? 'vol très ordonné' : phi > 0.6 ? 'groupe cohérent' : phi > 0.35 ? 'semi-organisé' : 'mouvement chaotique';
     txt = `${N} agents — Φ = ${phi.toFixed(2)} (${order}).`;
+    if (params.topoK > 0) txt += ` Chaque agent suit ses ${params.topoK} plus proche${params.topoK > 1 ? 's' : ''} voisin${params.topoK > 1 ? 's' : ''}.`;
   }
   g('status-box').textContent = txt;
 }
@@ -1074,13 +1264,16 @@ function updateSelectedInfo() {
     '<span style="color:#7ad27a">Alignement</span> — copier la direction',
     '<span style="color:#5a9eff">Cohésion</span> — rejoindre le groupe',
   ];
-  const spd = Math.sqrt(velX[selected] * velX[selected] + velY[selected] * velY[selected]).toFixed(2);
+  const spd = fmtKmh(Math.sqrt(velX[selected] * velX[selected] + velY[selected] * velY[selected]));
+  const topoK = g('tog-topo').checked ? +g('topo-k').value : 0;
   const dir = ((Math.atan2(velY[selected], velX[selected]) * 180 / Math.PI) + 360) % 360;
   g('selected-box').style.display = 'block';
   g('selected-content').innerHTML =
     `<strong>Règle dominante :</strong><br>${ruleNames[domRule[selected]]}<br><br>` +
     `<strong>Vitesse :</strong> ${spd} &nbsp; <strong>Direction :</strong> ${dir.toFixed(0)}°<br><br>` +
-    `<em style="color:#555577">Les cercles colorés montrent ses trois rayons de perception.</em>`;
+    `<em style="color:#555577">${topoK > 0
+      ? `En orange : ses ${topoK} plus proche${topoK > 1 ? 's' : ''} voisin${topoK > 1 ? 's' : ''}, les seuls qu'il suit. Le cercle rouge est sa distance de séparation.`
+      : 'Les cercles colorés montrent ses trois rayons de perception.'}</em>`;
 }
 
 // ── Presets ───────────────────────────────────────────────────
@@ -1094,12 +1287,13 @@ const PRESETS = {
     speed: 15,             // 3.0
   },
   etourneaux: {
-    desc: 'Étourneau sansonnet — alignement dominant, séparation serrée, vitesse élevée. Approximation par rayons : dans la nature, chaque oiseau suit ses 6 à 7 plus proches voisins (Ballerini et al., 2008).',
+    desc: 'Étourneau sansonnet — chaque oiseau suit ses 7 plus proches voisins, quelle que soit leur distance, comme mesuré dans les nuées réelles (Ballerini et al., 2008).',
     sepOn: true,  aliOn: true,  cohOn: true,
+    topoK: 7,
     sepR: 24,  sepW: 22,   // 2.2 — évitement de collision très réactif
     aliR: 85,  aliW: 20,   // 2.0 — copie de vélocité sur voisins lointains
     cohR: 110, cohW:  7,   // 0.7 — cohésion modérée (l'alignement suffit)
-    speed: 20,             // 4.0 — ~10 m/s à l'échelle
+    speed: 20,             // 4.0 px/image = 12 m/s ≈ 43 km/h
   },
   poissons: {
     desc: 'Banc très synchronisé — forte répulsion rapprochée et alignement dominant.',
@@ -1127,17 +1321,47 @@ const PRESETS = {
   },
 };
 
+// Curseurs : [identifiant, étiquette de valeur, mise en forme]
+const SLIDERS = [
+  ['sep-r', 'v-sep-r', fmtM],
+  ['sep-w', 'v-sep-w', v => (v / 10).toFixed(1)],
+  ['ali-r', 'v-ali-r', fmtM],
+  ['ali-w', 'v-ali-w', v => (v / 10).toFixed(1)],
+  ['coh-r', 'v-coh-r', fmtM],
+  ['coh-w', 'v-coh-w', v => (v / 10).toFixed(1)],
+  ['topo-k',     'v-topo-k',    v => v],
+  ['s-count',    'v-count',     v => v],
+  ['s-speed',    'v-speed',     v => fmtKmh(v / 5)],
+  ['obs-r',      'v-obs-r',     fmtM],
+  ['s-trail-len','v-trail-len', v => fr(v / 60, 1) + ' s'],
+];
+function syncLabels() {
+  for (const [sid, vid, fmt] of SLIDERS) g(vid).textContent = fmt(+g(sid).value);
+}
+
+// Voisinage : par distance (rayons) ou topologique (k plus proches voisins)
+function syncTopo() {
+  const on = g('tog-topo').checked;
+  g('topo-k-row').classList.toggle('na', !on);
+  g('row-ali-r').classList.toggle('na', on);
+  g('row-coh-r').classList.toggle('na', on);
+  g('topo-desc').textContent = on
+    ? "Activé : pour s'aligner et rester groupé, chaque agent ne suit que ses plus proches voisins, quelle que soit leur distance. C'est ce qui a été mesuré chez les étourneaux (Ballerini et al., 2008). Les rayons d'alignement et de cohésion ne servent plus."
+    : 'Désactivé : chaque agent réagit à tous ceux qui se trouvent dans ses rayons de perception.';
+  if (selected >= 0) updateSelectedInfo();
+}
+
 function applyPreset(key) {
   const p = PRESETS[key];
   if (!p) return;
-  const set = (id, val, vid, fmt) => { g(id).value = val; g(vid).textContent = fmt(val); };
-  set('sep-r', p.sepR, 'v-sep-r', v => v);
-  set('sep-w', p.sepW, 'v-sep-w', v => (v/10).toFixed(1));
-  set('ali-r', p.aliR, 'v-ali-r', v => v);
-  set('ali-w', p.aliW, 'v-ali-w', v => (v/10).toFixed(1));
-  set('coh-r', p.cohR, 'v-coh-r', v => v);
-  set('coh-w', p.cohW, 'v-coh-w', v => (v/10).toFixed(1));
-  set('s-speed', p.speed, 'v-speed', v => (v/5).toFixed(1));
+  g('sep-r').value = p.sepR; g('sep-w').value = p.sepW;
+  g('ali-r').value = p.aliR; g('ali-w').value = p.aliW;
+  g('coh-r').value = p.cohR; g('coh-w').value = p.cohW;
+  g('s-speed').value = p.speed;
+  g('tog-topo').checked = !!p.topoK;
+  if (p.topoK) g('topo-k').value = p.topoK;
+  syncLabels();
+  syncTopo();
   g('tog-sep').checked = p.sepOn; g('block-sep').classList.toggle('off', !p.sepOn);
   g('tog-ali').checked = p.aliOn; g('block-ali').classList.toggle('off', !p.aliOn);
   g('tog-coh').checked = p.cohOn; g('block-coh').classList.toggle('off', !p.cohOn);
@@ -1149,20 +1373,15 @@ function applyPreset(key) {
 
 // ── UI setup ──────────────────────────────────────────────────────
 function setupUI() {
-  [
-    ['sep-r', 'v-sep-r', v => v],
-    ['sep-w', 'v-sep-w', v => (v / 10).toFixed(1)],
-    ['ali-r', 'v-ali-r', v => v],
-    ['ali-w', 'v-ali-w', v => (v / 10).toFixed(1)],
-    ['coh-r', 'v-coh-r', v => v],
-    ['coh-w', 'v-coh-w', v => (v / 10).toFixed(1)],
-    ['s-count',    'v-count',    v => v],
-    ['s-speed',    'v-speed',    v => (v / 5).toFixed(1)],
-    ['obs-r',      'v-obs-r',    v => v],
-    ['s-trail-len','v-trail-len', v => v],
-  ].forEach(([sid, vid, fmt]) => {
+  for (const [sid, vid, fmt] of SLIDERS) {
     g(sid).addEventListener('input', () => { g(vid).textContent = fmt(+g(sid).value); });
-  });
+  }
+  syncLabels();
+
+  g('tog-topo').addEventListener('change', syncTopo);
+  g('topo-k').addEventListener('input', () => { if (selected >= 0) updateSelectedInfo(); });
+  syncTopo();
+  updateZoneHint();
 
   g('tog-trails').addEventListener('change', () => {
     g('trail-len-row').style.opacity = g('tog-trails').checked ? '1' : '0.35';
@@ -1326,6 +1545,12 @@ app.ticker.add((delta) => {
       sp.tint = TINT_DEF;
     }
   }
+  // Voisinage topologique : les voisins suivis par l'oiseau inspecté ressortent en orange
+  let topoCnt = 0;
+  if (params.topoK > 0 && selected >= 0 && selected < N && (params.aliOn || params.cohOn)) {
+    topoCnt = flock.nearest(selected, params.topoK, topoNb);
+    for (let m = 0; m < topoCnt; m++) sprites[topoNb[m]].tint = 0xff9d2e;
+  }
 
   // 8. (les traînées sont dessinées après le réglage de la caméra, étape 15)
   vecGfx.clear();
@@ -1397,13 +1622,20 @@ app.ticker.add((delta) => {
       zoneGfx.drawCircle(sx2, sy2, params.sepR);
       zoneGfx.endFill();
     }
-    if (params.aliOn) {
+    if (params.topoK > 0) {
+      // Voisinage topologique : un trait vers chacun des k plus proches voisins
+      zoneGfx.lineStyle(1.5 / cam.zoom, 0xff9d2e, 0.8);
+      for (let m = 0; m < topoCnt; m++) {
+        zoneGfx.moveTo(sx2, sy2);
+        zoneGfx.lineTo(posX[topoNb[m]], posY[topoNb[m]]);
+      }
+    } else if (params.aliOn) {
       zoneGfx.lineStyle(1, 0x5ad25a, 0.35);
       zoneGfx.beginFill(0x5ad25a, 0.02);
       zoneGfx.drawCircle(sx2, sy2, params.aliR);
       zoneGfx.endFill();
     }
-    if (params.cohOn) {
+    if (params.topoK === 0 && params.cohOn) {
       zoneGfx.lineStyle(1, 0x4a9eff, 0.27);
       zoneGfx.beginFill(0x4a9eff, 0.016);
       zoneGfx.drawCircle(sx2, sy2, params.cohR);
@@ -1435,6 +1667,7 @@ app.ticker.add((delta) => {
   // 16. Update HUD
   phi += (flock.polarization(N) - phi) * 0.06;
   drawPolarizationGauge(phi);
+  drawScaleBar();
 
   phiText.text = phi.toFixed(2);
   positionHUD();
