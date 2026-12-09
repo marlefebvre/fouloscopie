@@ -1,0 +1,844 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Contagion sociale — Fouloscopie</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐦</text></svg>">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #07071a; color: #e0e0f0;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      display: flex; height: 100vh; height: 100dvh; overflow: hidden;
+    }
+    #canvas-wrap {
+      flex: 1; position: relative; overflow: hidden; cursor: pointer;
+      user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    }
+    #canvas-wrap canvas { display: block; touch-action: none; }
+
+    #panel {
+      width: 290px; min-width: 290px;
+      background: rgba(8,8,24,0.97);
+      border-left: 1px solid rgba(255,255,255,0.06);
+      display: flex; flex-direction: column;
+      overflow-y: auto; overflow-x: hidden;
+    }
+    #panel::-webkit-scrollbar { width: 4px; }
+    #panel::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 2px; }
+
+    /* ── TÉLÉPHONE : le panneau passe sous la simulation ── */
+    @media (max-width: 700px) {
+      body { flex-direction: column; }
+      #panel {
+        width: 100%; min-width: 0; height: 46%; flex-shrink: 0;
+        border-left: none; border-top: 1px solid rgba(255,255,255,0.08);
+      }
+    }
+
+    .panel-header {
+      padding: 14px 18px; border-bottom: 1px solid rgba(255,255,255,0.06);
+      display: flex; align-items: center; gap: 10px; flex-shrink: 0;
+    }
+    .back-btn {
+      color: #555577; text-decoration: none; font-size: 0.8rem;
+      padding: 4px 9px; border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 6px; transition: all 0.2s; white-space: nowrap;
+    }
+    .back-btn:hover { color: #9999bb; border-color: rgba(255,255,255,0.18); }
+    .panel-title { font-size: 0.95rem; font-weight: 600; color: #c0c0e0; }
+
+    .section { padding: 14px 18px; border-bottom: 1px solid rgba(255,255,255,0.04); flex-shrink: 0; }
+    .section-label {
+      font-size: 0.65rem; text-transform: uppercase;
+      letter-spacing: 0.18em; color: #444466; font-weight: 700; margin-bottom: 11px;
+    }
+    .desc { font-size: 0.72rem; color: #55557a; line-height: 1.5; margin: 9px 0 10px; }
+
+    .tools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .tool-btn {
+      padding: 8px 4px; background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.08); color: #8888aa;
+      border-radius: 8px; cursor: pointer; font-size: 0.76rem; white-space: nowrap;
+      text-align: center; transition: all 0.2s; font-family: inherit;
+    }
+    .tool-btn:hover { background: rgba(255,255,255,0.09); color: #c0c0e0; }
+    .tool-btn.active { background: rgba(168,85,247,0.16); border-color: rgba(168,85,247,0.45); color: #c084fc; }
+
+    .slider-row { margin-bottom: 7px; }
+    .slider-meta { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 3px; }
+    .slider-name { font-size: 0.72rem; color: #7777aa; }
+    .slider-val  { font-size: 0.72rem; color: #9999cc; font-weight: 600; min-width: 30px; text-align: right; }
+    input[type=range] {
+      width: 100%; height: 3px; -webkit-appearance: none; appearance: none;
+      background: rgba(255,255,255,0.08); border-radius: 2px; outline: none; cursor: pointer;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 13px; height: 13px; border-radius: 50%;
+      background: #a855f7; cursor: pointer; transition: transform 0.1s;
+    }
+    input[type=range]::-webkit-slider-thumb:hover { transform: scale(1.3); }
+
+    .btn {
+      width: 100%; padding: 9px 12px; margin-bottom: 6px;
+      background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.07);
+      color: #9999bb; border-radius: 8px; cursor: pointer; font-size: 0.8rem;
+      text-align: left; transition: all 0.2s; font-family: inherit;
+    }
+    .btn:hover { background: rgba(255,255,255,0.09); color: #c0c0e0; }
+    .btn.active-purple { background: rgba(168,85,247,0.13); border-color: rgba(168,85,247,0.4); color: #c084fc; }
+
+    .ctrl-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+    .ctrl-label { font-size: 0.8rem; color: #8888aa; }
+    .toggle { position: relative; width: 34px; height: 18px; flex-shrink: 0; }
+    .toggle input { display: none; }
+    .tog {
+      position: absolute; inset: 0; background: rgba(255,255,255,0.1);
+      border-radius: 18px; cursor: pointer; transition: background 0.2s;
+    }
+    .tog::after {
+      content: ''; position: absolute; width: 12px; height: 12px;
+      background: #fff; border-radius: 50%; top: 3px; left: 3px; transition: left 0.2s;
+    }
+    .toggle input:checked + .tog { background: #a855f7; }
+    .toggle input:checked + .tog::after { left: 19px; }
+
+    #info-section { padding: 14px 18px; flex: 1; }
+    #status-box {
+      background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.05);
+      border-radius: 10px; padding: 11px 12px; font-size: 0.77rem;
+      color: #7777aa; line-height: 1.65; min-height: 72px;
+    }
+    #stats-box {
+      margin-top: 10px; background: rgba(255,255,255,0.02);
+      border: 1px solid rgba(255,255,255,0.05); border-radius: 10px;
+      padding: 10px 12px; font-size: 0.75rem; color: #666688; line-height: 1.9;
+    }
+    .stat-row { display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; }
+    .stat-val  { color: #9999cc; font-weight: 600; text-align: right; }
+    .stat-row .cur  { color: #c084fc; }
+    .stat-row .prev { color: #b0b0cc; }
+    #chart { display: block; width: 100%; height: 86px; margin: 8px 0 6px; }
+
+    .legend { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+    .legend-item { display: flex; align-items: center; gap: 5px; font-size: 0.72rem; color: #7777aa; }
+    .legend-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+    .legend-line { width: 14px; height: 2px; flex-shrink: 0; }
+
+    #sources { font-size: 0.66rem; color: #444466; line-height: 1.6; margin-top: 10px; }
+    #counter { font-size: 0.68rem; color: #333355; padding: 8px 18px; border-top: 1px solid rgba(255,255,255,0.04); flex-shrink: 0; }
+  </style>
+</head>
+<body>
+
+<div id="canvas-wrap">
+  <canvas id="sim-canvas"></canvas>
+</div>
+
+<aside id="panel">
+  <div class="panel-header">
+    <a href="index.html" class="back-btn">← Accueil</a>
+    <span class="panel-title">🌊 Contagion sociale</span>
+  </div>
+
+  <div class="section">
+    <div class="section-label">Ce qui se propage</div>
+    <div class="tools">
+      <button class="tool-btn active" id="m-simple">💬 Information</button>
+      <button class="tool-btn" id="m-complex">👟 Comportement</button>
+    </div>
+    <div class="desc" id="model-desc"></div>
+
+    <div id="p-simple">
+      <div class="slider-row">
+        <div class="slider-meta"><span class="slider-name">Chance de transmettre à un voisin</span><span class="slider-val" id="v-beta">25 %</span></div>
+        <input type="range" id="s-beta" min="2" max="60" value="25">
+      </div>
+      <div class="slider-row">
+        <div class="slider-meta"><span class="slider-name">Durée pendant laquelle on en parle</span><span class="slider-val" id="v-dur">3 étapes</span></div>
+        <input type="range" id="s-dur" min="1" max="8" value="3">
+      </div>
+    </div>
+    <div id="p-complex" style="display:none">
+      <div class="slider-row">
+        <div class="slider-meta"><span class="slider-name">Voisins convaincus nécessaires</span><span class="slider-val" id="v-theta">2</span></div>
+        <input type="range" id="s-theta" min="1" max="4" value="2">
+      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-label">Le réseau</div>
+    <div class="slider-row">
+      <div class="slider-meta"><span class="slider-name">Nombre de personnes</span><span class="slider-val" id="v-size">700</span></div>
+      <input type="range" id="s-size" min="150" max="2000" step="50" value="700">
+    </div>
+    <div class="slider-row">
+      <div class="slider-meta"><span class="slider-name">Liens à longue distance</span><span class="slider-val" id="v-long">0 %</span></div>
+      <input type="range" id="s-long" min="0" max="50" value="0">
+    </div>
+    <div class="slider-row">
+      <div class="slider-meta"><span class="slider-name">Personnes réfractaires</span><span class="slider-val" id="v-immune">0 %</span></div>
+      <input type="range" id="s-immune" min="0" max="60" value="0">
+    </div>
+    <button class="btn" id="btn-newnet" style="margin-top:6px">🎲 Tirer un nouveau réseau</button>
+  </div>
+
+  <div class="section">
+    <div class="section-label">Expériences</div>
+    <button class="btn" id="btn-shortcuts">🔗 Passer à 40 % de liens à longue distance</button>
+    <button class="btn" id="btn-immune">🛡️ Rendre 35 % des personnes réfractaires</button>
+    <button class="btn" id="btn-replay">↺ Rejouer depuis le même foyer</button>
+    <button class="btn" id="btn-random">📍 Nouveau foyer au hasard</button>
+  </div>
+
+  <div class="section">
+    <div class="section-label">Visualisation</div>
+    <div class="slider-row">
+      <div class="slider-meta"><span class="slider-name">Vitesse</span><span class="slider-val" id="v-speed">8 étapes/s</span></div>
+      <input type="range" id="s-speed" min="1" max="30" value="8">
+    </div>
+    <div class="ctrl-row" style="margin-top:8px">
+      <span class="ctrl-label">Simulation active</span>
+      <label class="toggle"><input type="checkbox" id="tog-run" checked><div class="tog"></div></label>
+    </div>
+    <div class="ctrl-row">
+      <span class="ctrl-label">Liens du réseau</span>
+      <label class="toggle"><input type="checkbox" id="tog-links" checked><div class="tog"></div></label>
+    </div>
+    <div class="ctrl-row">
+      <span class="ctrl-label">Éclairs de transmission</span>
+      <label class="toggle"><input type="checkbox" id="tog-flash" checked><div class="tog"></div></label>
+    </div>
+    <div class="legend" id="legend"></div>
+  </div>
+
+  <div id="info-section">
+    <div class="section-label">Ce qui se passe</div>
+    <div id="status-box"></div>
+    <div id="stats-box">
+      <div class="stat-row"><span>Personnes touchées</span><span class="stat-val cur" id="st-reach">—</span></div>
+      <div class="stat-row"><span id="st-active-label">En parlent en ce moment</span><span class="stat-val" id="st-active">—</span></div>
+      <div class="stat-row"><span>Étape</span><span class="stat-val" id="st-step">0</span></div>
+      <canvas id="chart"></canvas>
+      <div class="stat-row"><span>Moitié du réseau touchée à</span><span class="stat-val cur" id="st-t50">—</span></div>
+      <div class="stat-row"><span>Essai précédent : touchées</span><span class="stat-val prev" id="st-prev">—</span></div>
+      <div class="stat-row"><span>Essai précédent : moitié à</span><span class="stat-val prev" id="st-prev50">—</span></div>
+    </div>
+    <div id="sources">
+      Modèles : épidémie SIR (Kermack &amp; McKendrick, 1927) · seuils d'adoption (Granovetter, 1978) ·
+      réseaux « petit monde » (Watts &amp; Strogatz, 1998) · contagions complexes (Centola &amp; Macy, 2007 ; Centola, 2010).
+    </div>
+  </div>
+
+  <div id="counter">— personnes · — liens</div>
+</aside>
+
+<script>
+// ================================================================
+// FOULOSCOPIE — Contagion sociale
+//
+// Un réseau de personnes, deux façons de se propager :
+//  · contagion simple   : un seul contact peut suffire (rumeur, nouvelle,
+//    virus). Modèle SIR : ignorant → en parle → lassé.
+//  · contagion complexe : on n'adopte que si plusieurs voisins l'ont déjà
+//    fait (comportement, mode, mouvement). Modèle à seuil.
+//
+// Le réseau part d'un maillage serré (chacun connaît ses 6 voisins, et les
+// voisins se connaissent entre eux). Une partie des liens peut être
+// détournée vers une personne prise au hasard : ce sont les liens à longue
+// distance du « petit monde » de Watts & Strogatz.
+// ================================================================
+
+const g = id => document.getElementById(id);
+
+// ── Générateur aléatoire reproductible (mulberry32) ───────────
+function mulberry(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+// ================================================================
+// MODÈLE (aucun accès à l'affichage : utilisable pour des mesures)
+// ================================================================
+
+// États d'une personne
+const S_IGNORANT = 0, S_ACTIVE = 1, S_DONE = 2, S_MARKED = 3;
+
+/* Réseau : maillage triangulaire dans un rectangle W × H, puis détournement
+ * d'une fraction `longFrac` des liens vers une personne au hasard.
+ * La même graine donne les mêmes positions et les mêmes réfractaires quel
+ * que soit `longFrac` : on compare ainsi des réseaux par ailleurs identiques. */
+function buildNetwork(W, H, target, longFrac, immuneFrac, seed) {
+  const margin = 22;
+  const s = Math.sqrt((W - 2 * margin) * (H - 2 * margin) / (target * 0.866));
+  const cols = Math.max(3, Math.floor((W - 2 * margin - s * 0.5) / s) + 1);
+  const rows = Math.max(3, Math.floor((H - 2 * margin) / (s * 0.866)) + 1);
+  const n = cols * rows;
+
+  // Positions : maillage légèrement irrégulier, centré
+  const x = new Float32Array(n), y = new Float32Array(n);
+  const ox = (W - (cols - 0.5) * s) / 2, oy = (H - (rows - 1) * s * 0.866) / 2;
+  const Rj = mulberry(seed);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const i = r * cols + c;
+      x[i] = ox + (c + (r & 1) * 0.5) * s + (Rj() - 0.5) * 0.44 * s;
+      y[i] = oy + r * s * 0.866 + (Rj() - 0.5) * 0.44 * s;
+    }
+  }
+
+  // Liens de voisinage : 6 voisins par personne (moins sur les bords)
+  const ea = [], eb = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const a = r * cols + c;
+      if (c + 1 < cols) { ea.push(a); eb.push(a + 1); }
+      if (r + 1 < rows) {
+        ea.push(a); eb.push(a + cols);
+        const c2 = c + ((r & 1) ? 1 : -1);
+        if (c2 >= 0 && c2 < cols) { ea.push(a); eb.push((r + 1) * cols + c2); }
+      }
+    }
+  }
+
+  // Liens à longue distance : le lien garde une extrémité, l'autre part au hasard
+  const key = (a, b) => a < b ? a * n + b : b * n + a;
+  const present = new Set();
+  for (let e = 0; e < ea.length; e++) present.add(key(ea[e], eb[e]));
+  const Rw = mulberry(seed + 101);
+  for (let e = 0; e < ea.length; e++) {
+    if (Rw() >= longFrac) continue;
+    const keep = Rw() < 0.5 ? ea[e] : eb[e];
+    for (let tries = 0; tries < 20; tries++) {
+      const m = Math.floor(Rw() * n);
+      if (m === keep || present.has(key(keep, m))) continue;
+      present.delete(key(ea[e], eb[e]));
+      present.add(key(keep, m));
+      ea[e] = keep; eb[e] = m;
+      break;
+    }
+  }
+
+  const adj = Array.from({ length: n }, () => []);
+  const long = new Uint8Array(ea.length);
+  let nLong = 0;
+  for (let e = 0; e < ea.length; e++) {
+    const a = ea[e], b = eb[e];
+    adj[a].push(b); adj[b].push(a);
+    if (Math.hypot(x[a] - x[b], y[a] - y[b]) > 2.2 * s) { long[e] = 1; nLong++; }
+  }
+
+  // Réfractaires : ne seront jamais touchés
+  const immune = new Uint8Array(n);
+  const Ri = mulberry(seed + 202);
+  for (let i = 0; i < n; i++) immune[i] = Ri() < immuneFrac ? 1 : 0;
+
+  return { n, cols, rows, s, x, y, ea, eb, long, nLong, adj, immune };
+}
+
+// Foyer : une personne et ses voisins directs
+function foyerNodes(net, i) { return [i, ...net.adj[i]]; }
+
+/* Une contagion sur un réseau.
+ * model 'simple'  : prm = { beta, dur }  — chance de transmettre par contact
+ *                   et par étape, nombre d'étapes pendant lesquelles on en parle
+ * model 'complex' : prm = { theta }      — nombre de voisins convaincus requis */
+function createRun(net, model, prm, seeds) {
+  const run = {
+    net, model,
+    beta: prm.beta, dur: prm.dur, theta: prm.theta,
+    state: new Uint8Array(net.n), timer: new Uint8Array(net.n),
+    step: 0, touched: 0, active: 0, lastNew: 0,
+    hist: [], histActive: [],      // part du réseau touchée / active, étape par étape
+    t50: -1, done: false,
+    fresh: [],                     // transmissions de la dernière étape : [source, cible, …]
+    seeds,
+  };
+  for (const i of seeds) {
+    net.immune[i] = 0;             // les initiateurs ne sont pas réfractaires
+    run.state[i] = S_ACTIVE; run.timer[i] = prm.dur || 0;
+  }
+  run.touched = run.active = seeds.length;
+  run.hist.push(run.touched / net.n);
+  run.histActive.push(run.active / net.n);
+  return run;
+}
+
+// Une étape : tout le monde est mis à jour en même temps
+function stepRun(run, rand) {
+  if (run.done) return;
+  const { net, state, timer } = run;
+  const { adj, immune, n } = net;
+  const fresh = run.fresh; fresh.length = 0;
+
+  if (run.model === 'simple') {
+    for (let i = 0; i < n; i++) {
+      if (state[i] !== S_ACTIVE) continue;
+      const nb = adj[i];
+      for (let k = 0; k < nb.length; k++) {
+        const j = nb[k];
+        if (state[j] === S_IGNORANT && !immune[j] && rand() < run.beta) {
+          state[j] = S_MARKED; fresh.push(i, j);
+        }
+      }
+    }
+    // Ceux qui en parlaient depuis assez longtemps se lassent
+    let active = 0;
+    for (let i = 0; i < n; i++) {
+      if (state[i] === S_ACTIVE) { if (--timer[i] === 0) state[i] = S_DONE; else active++; }
+    }
+    for (let k = 1; k < fresh.length; k += 2) { state[fresh[k]] = S_ACTIVE; timer[fresh[k]] = run.dur; }
+    run.active = active + fresh.length / 2;
+    run.done = run.active === 0;
+  } else {
+    for (let j = 0; j < n; j++) {
+      if (state[j] !== S_IGNORANT || immune[j]) continue;
+      const nb = adj[j];
+      let convinced = 0, src = -1;
+      for (let k = 0; k < nb.length; k++) if (state[nb[k]] === S_ACTIVE) { convinced++; src = nb[k]; }
+      if (convinced >= run.theta) { fresh.push(src, j); }
+    }
+    for (let k = 1; k < fresh.length; k += 2) state[fresh[k]] = S_ACTIVE;
+    run.active = fresh.length / 2;
+    run.done = fresh.length === 0;
+  }
+
+  run.lastNew = fresh.length / 2;
+  run.touched += run.lastNew;
+  if (!run.done || run.lastNew > 0) {
+    run.step++;
+    run.hist.push(run.touched / n);
+    run.histActive.push(run.active / n);
+  }
+  if (run.t50 < 0 && run.touched >= n * 0.5) run.t50 = run.step;
+}
+
+// ================================================================
+// AFFICHAGE
+// ================================================================
+const canvas = g('sim-canvas'), ctx = canvas.getContext('2d');
+const wrap = g('canvas-wrap');
+const edgeCv = document.createElement('canvas');     // liens, dessinés une fois par réseau
+let W = 0, H = 0, DPR = 1;
+
+const COL = {
+  bg:       '#07071a',
+  ignorant: '#39456e',
+  talking:  '#ffb020',     // contagion simple : en parle
+  bored:    '#8f6be0',     // contagion simple : sait, n'en parle plus
+  adopted:  '#3cc864',     // contagion complexe : convaincu
+  immune:   '#5a5a78',
+};
+
+let net = null, run = null, prev = null;
+let model = 'simple';
+let netSeed = 20260;
+let foyerPos = null;                 // foyer en coordonnées relatives (0..1)
+let since = new Float64Array(0);     // instant du dernier changement d'état (animation)
+let flashes = [];                    // éclairs de transmission : { a, b, t }
+let hover = -1;
+let simOn = true, showLinks = true, showFlash = true;
+let stepAcc = 0;
+
+function params() {
+  return {
+    beta:  +g('s-beta').value / 100,
+    dur:   +g('s-dur').value,
+    theta: +g('s-theta').value,
+  };
+}
+
+// ── Réseau ────────────────────────────────────────────────────
+function rebuild() {
+  net = buildNetwork(W, H, +g('s-size').value, +g('s-long').value / 100, +g('s-immune').value / 100, netSeed);
+  since = new Float64Array(net.n);
+  hover = -1;
+  drawEdges();
+  g('counter').dataset.net = `${net.n} personnes · ${net.ea.length} liens`;
+}
+
+function drawEdges() {
+  edgeCv.width = canvas.width; edgeCv.height = canvas.height;
+  const c = edgeCv.getContext('2d');
+  c.setTransform(DPR, 0, 0, DPR, 0, 0);
+  const { x, y, ea, eb, long } = net;
+  // Liens de voisinage
+  c.strokeStyle = 'rgba(120,130,190,0.17)'; c.lineWidth = 1;
+  c.beginPath();
+  for (let e = 0; e < ea.length; e++) if (!long[e]) { c.moveTo(x[ea[e]], y[ea[e]]); c.lineTo(x[eb[e]], y[eb[e]]); }
+  c.stroke();
+  // Liens à longue distance : plus ils sont nombreux, plus ils sont discrets
+  c.strokeStyle = `rgba(168,85,247,${Math.max(0.1, Math.min(0.3, 24 / Math.max(1, net.nLong)))})`;
+  c.beginPath();
+  for (let e = 0; e < ea.length; e++) if (long[e]) { c.moveTo(x[ea[e]], y[ea[e]]); c.lineTo(x[eb[e]], y[eb[e]]); }
+  c.stroke();
+}
+
+function nearestNode(px, py, maxDist) {
+  let best = -1, bd = maxDist * maxDist;
+  for (let i = 0; i < net.n; i++) {
+    const d = (net.x[i] - px) ** 2 + (net.y[i] - py) ** 2;
+    if (d < bd) { bd = d; best = i; }
+  }
+  return best;
+}
+
+// ── Contagion ─────────────────────────────────────────────────
+function startRun(center) {
+  // L'essai en cours devient l'essai précédent (courbe grise du graphique)
+  if (run && (run.done || run.step >= 2)) {
+    prev = { hist: run.hist.slice(), reach: run.touched / run.net.n, t50: run.t50 };
+  }
+  foyerPos = { x: net.x[center] / W, y: net.y[center] / H };
+  // Les réfractaires sont retirés du foyer : on repart d'une liste propre
+  const Ri = mulberry(netSeed + 202), frac = +g('s-immune').value / 100;
+  for (let i = 0; i < net.n; i++) net.immune[i] = Ri() < frac ? 1 : 0;
+
+  run = createRun(net, model, params(), foyerNodes(net, center));
+  run.center = center;
+  const now = performance.now();
+  since.fill(0);
+  for (const i of run.seeds) since[i] = now;
+  flashes.length = 0;
+  stepAcc = 0;
+  updateStats();
+}
+
+function restartFromFoyer() {
+  const i = foyerPos ? nearestNode(foyerPos.x * W, foyerPos.y * H, Infinity) : randomCenter();
+  startRun(i);
+}
+
+// Une personne prise au hasard dans la partie centrale du réseau
+function randomCenter() {
+  const r = Math.floor(net.rows * (0.3 + 0.4 * Math.random()));
+  const c = Math.floor(net.cols * (0.3 + 0.4 * Math.random()));
+  return r * net.cols + c;
+}
+
+function advance(now) {
+  stepRun(run, Math.random);
+  const f = run.fresh;
+  for (let k = 0; k < f.length; k += 2) {
+    since[f[k + 1]] = now;
+    if (showFlash) flashes.push({ a: f[k], b: f[k + 1], t: now });
+  }
+  updateStats();
+}
+
+// ── Dessin ────────────────────────────────────────────────────
+function fillNodes(test, color, radius) {
+  const { x, y, n } = net;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  for (let i = 0; i < n; i++) {
+    if (!test(i)) continue;
+    ctx.moveTo(x[i] + radius, y[i]);
+    ctx.arc(x[i], y[i], radius, 0, Math.PI * 2);
+  }
+  ctx.fill();
+}
+
+function draw(now) {
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.fillStyle = COL.bg;
+  ctx.fillRect(0, 0, W, H);
+  if (!net) return;
+  const { x, y, n, immune } = net;
+  if (showLinks) ctx.drawImage(edgeCv, 0, 0, W, H);
+
+  // Éclairs : le lien qui vient de transmettre s'allume puis s'éteint
+  const hot = model === 'simple' ? '255,176,32' : '60,200,100';
+  let keep = 0;
+  ctx.lineWidth = 1.6;
+  for (let k = 0; k < flashes.length; k++) {
+    const fl = flashes[k], age = (now - fl.t) / 520;
+    if (age >= 1) continue;
+    flashes[keep++] = fl;
+    ctx.strokeStyle = `rgba(${hot},${(1 - age) * 0.85})`;
+    ctx.beginPath(); ctx.moveTo(x[fl.a], y[fl.a]); ctx.lineTo(x[fl.b], y[fl.b]); ctx.stroke();
+  }
+  flashes.length = keep;
+
+  // Personne survolée : ses liens ressortent
+  if (hover >= 0) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    for (const j of net.adj[hover]) { ctx.moveTo(x[hover], y[hover]); ctx.lineTo(x[j], y[j]); }
+    ctx.stroke();
+  }
+
+  const st = run ? run.state : null;
+  const r = Math.max(2, Math.min(6.5, net.s * 0.21));
+  fillNodes(i => (!st || st[i] === S_IGNORANT) && !immune[i], COL.ignorant, r);
+  if (st) {
+    if (model === 'simple') {
+      fillNodes(i => st[i] === S_DONE, COL.bored, r);
+      fillNodes(i => st[i] === S_ACTIVE, 'rgba(255,176,32,0.22)', r * 2.1);   // halo
+      fillNodes(i => st[i] === S_ACTIVE, COL.talking, r * 1.15);
+    } else {
+      fillNodes(i => st[i] === S_ACTIVE, COL.adopted, r * 1.05);
+    }
+  }
+
+  // Réfractaires : anneaux creux
+  ctx.strokeStyle = COL.immune; ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  for (let i = 0; i < n; i++) {
+    if (!immune[i] || (st && st[i] !== S_IGNORANT)) continue;
+    ctx.moveTo(x[i] + r * 0.85, y[i]); ctx.arc(x[i], y[i], r * 0.85, 0, Math.PI * 2);
+  }
+  ctx.stroke();
+
+  // Onde brève autour de chaque personne qui vient de changer d'état
+  ctx.lineWidth = 1.2;
+  for (let i = 0; i < n; i++) {
+    const age = (now - since[i]) / 480;
+    if (since[i] === 0 || age >= 1) continue;
+    ctx.strokeStyle = `rgba(${hot},${(1 - age) * 0.7})`;
+    ctx.beginPath(); ctx.arc(x[i], y[i], r * (1.2 + age * 2.6), 0, Math.PI * 2); ctx.stroke();
+  }
+
+  // Repère du foyer
+  if (run) {
+    const c = run.center;
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1; ctx.setLineDash([3, 4]);
+    ctx.beginPath(); ctx.arc(x[c], y[c], net.s * 1.55, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+}
+
+// ── Statistiques & graphique ──────────────────────────────────
+const pct = v => Math.round(v * 100) + ' %';
+
+function updateStats() {
+  if (!run) return;
+  const n = net.n;
+  g('st-reach').textContent  = `${pct(run.touched / n)} (${run.touched})`;
+  g('st-active').textContent = model === 'simple' ? run.active : run.lastNew;
+  g('st-step').textContent   = run.step;
+  g('st-t50').textContent    = run.t50 >= 0 ? `étape ${run.t50}` : (run.done ? 'jamais' : '—');
+  g('st-prev').textContent   = prev ? pct(prev.reach) : '—';
+  g('st-prev50').textContent = prev ? (prev.t50 >= 0 ? `étape ${prev.t50}` : 'jamais') : '—';
+  g('status-box').textContent = statusText();
+  drawChart();
+}
+
+function statusText() {
+  const longPct = +g('s-long').value, immunePct = +g('s-immune').value;
+  const theta = +g('s-theta').value;
+  const reach = run.touched / net.n;
+
+  if (run.done) {
+    let t = `Terminé en ${run.step} étape${run.step > 1 ? 's' : ''} : ${pct(reach)} des personnes touchées.`;
+    if (reach < 0.2) {
+      if (model === 'simple') {
+        t += immunePct >= 25
+          ? ' Les réfractaires font barrage : chacun de ceux qui en parlent trouve trop peu de voisins à convaincre.'
+          : " La transmission est trop faible : chacun en convainc moins d'un autre en moyenne, l'information s'éteint.";
+      } else if (theta >= 3) {
+        t += ` Avec un seuil de ${theta}, il faudrait être entouré de convaincus sur presque tous les côtés : le front ne peut pas avancer.`;
+      } else if (longPct >= 15) {
+        t += " Trop de liens partent au loin : mes voisins ne se connaissent plus assez entre eux pour me convaincre à plusieurs.";
+      } else if (immunePct >= 20) {
+        t += ' Les réfractaires privent les autres du renfort nécessaire : le comportement reste confiné au foyer.';
+      } else {
+        t += ' Personne en dehors du foyer n\'a assez de voisins convaincus.';
+      }
+    } else if (reach < 0.85 && model === 'complex' && longPct >= 15) {
+      t += " La vague s'est arrêtée là où trop de liens partaient au loin pour que le renfort arrive.";
+    } else if (reach < 0.85 && immunePct > 0) {
+      t += ' Les réfractaires ont protégé une partie du réseau sans être eux-mêmes touchés.';
+    }
+    return t + ' Cliquez sur une personne pour lancer un nouveau foyer.';
+  }
+
+  if (model === 'simple') {
+    return longPct < 3
+      ? "L'information passe de voisin en voisin : elle avance comme une vague autour du foyer."
+      : "Les liens à longue distance (en violet) projettent l'information à l'autre bout du réseau : de nouveaux foyers s'allument partout à la fois.";
+  }
+  if (theta === 1) return 'Avec un seuil de 1, un seul voisin suffit : la contagion redevient simple.';
+  return longPct < 3
+    ? `Chacun attend que ${theta} de ses voisins soient convaincus. Dans un réseau soudé, mes voisins se connaissent entre eux : le renfort arrive de plusieurs côtés et la vague avance.`
+    : `Un lien à longue distance n'apporte qu'une seule voix, pas ${theta}. Et chaque lien détourné manque au voisinage : le renfort local s'affaiblit.`;
+}
+
+function drawChart() {
+  const c = g('chart'), x = c.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const w = c.clientWidth, h = c.clientHeight;
+  if (!w || !h) return;
+  if (c.width !== Math.round(w * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+  x.setTransform(dpr, 0, 0, dpr, 0, 0);
+  x.clearRect(0, 0, w, h);
+
+  const steps = Math.max(30, run ? run.hist.length - 1 : 0, prev ? prev.hist.length - 1 : 0);
+  const top = 13, bottom = h - 2;
+  const X = k => k / steps * w;
+  const Y = v => bottom - v * (bottom - top);
+
+  // Cadre : 0 %, 50 %, 100 %
+  x.strokeStyle = 'rgba(255,255,255,0.08)'; x.lineWidth = 1;
+  x.beginPath(); x.moveTo(0, bottom + 0.5); x.lineTo(w, bottom + 0.5); x.stroke();
+  x.setLineDash([2, 3]);
+  x.beginPath(); x.moveTo(0, Y(0.5) + 0.5); x.lineTo(w, Y(0.5) + 0.5); x.stroke();
+  x.setLineDash([]);
+  x.font = '9px Segoe UI, sans-serif'; x.textBaseline = 'top'; x.fillStyle = 'rgba(255,255,255,0.28)';
+  x.textAlign = 'left';  x.fillText('100 %', 1, 0);
+  x.textAlign = 'right'; x.fillText(`${steps} étapes`, w - 1, 0);
+
+  const line = (arr, color, width, dash) => {
+    if (!arr || arr.length < 2) return;
+    x.strokeStyle = color; x.lineWidth = width; x.setLineDash(dash || []);
+    x.beginPath();
+    for (let k = 0; k < arr.length; k++) { if (k === 0) x.moveTo(X(k), Y(arr[k])); else x.lineTo(X(k), Y(arr[k])); }
+    x.stroke(); x.setLineDash([]);
+  };
+  if (prev) line(prev.hist, 'rgba(200,200,230,0.45)', 1.3, [4, 3]);
+  if (run) {
+    if (model === 'simple') line(run.histActive, 'rgba(255,176,32,0.75)', 1.1);
+    line(run.hist, model === 'simple' ? '#c084fc' : COL.adopted, 1.7);
+  }
+}
+
+// ── Textes du panneau ─────────────────────────────────────────
+function syncUI() {
+  g('v-beta').textContent   = g('s-beta').value + ' %';
+  g('v-dur').textContent    = g('s-dur').value + (+g('s-dur').value > 1 ? ' étapes' : ' étape');
+  g('v-theta').textContent  = g('s-theta').value;
+  g('v-size').textContent   = g('s-size').value;
+  g('v-long').textContent   = g('s-long').value + ' %';
+  g('v-immune').textContent = g('s-immune').value + ' %';
+  g('v-speed').textContent  = g('s-speed').value + (+g('s-speed').value > 1 ? ' étapes/s' : ' étape/s');
+
+  const hasLong = +g('s-long').value > 0, hasImmune = +g('s-immune').value > 0;
+  g('btn-shortcuts').textContent = hasLong ? '🔗 Retirer les liens à longue distance' : '🔗 Passer à 40 % de liens à longue distance';
+  g('btn-shortcuts').classList.toggle('active-purple', hasLong);
+  g('btn-immune').textContent = hasImmune ? '🛡️ Retirer les réfractaires' : '🛡️ Rendre 35 % des personnes réfractaires';
+  g('btn-immune').classList.toggle('active-purple', hasImmune);
+
+  g('m-simple').classList.toggle('active', model === 'simple');
+  g('m-complex').classList.toggle('active', model === 'complex');
+  g('p-simple').style.display  = model === 'simple' ? '' : 'none';
+  g('p-complex').style.display = model === 'complex' ? '' : 'none';
+  g('model-desc').textContent = model === 'simple'
+    ? "Contagion simple — une nouvelle, une rumeur, un virus : un seul contact peut suffire. Celui qui sait en parle un temps, puis se lasse."
+    : "Contagion complexe — changer d'habitude, rejoindre un mouvement, adopter une mode : on ne se décide que si plusieurs proches l'ont déjà fait.";
+  g('st-active-label').textContent = model === 'simple' ? 'En parlent en ce moment' : 'Convaincus à cette étape';
+
+  const dot = (color, label) => `<div class="legend-item"><div class="legend-dot" style="background:${color}"></div>${label}</div>`;
+  g('legend').innerHTML = (model === 'simple'
+    ? dot(COL.ignorant, 'Ne sait pas') + dot(COL.talking, 'En parle') + dot(COL.bored, "Sait, n'en parle plus")
+    : dot(COL.ignorant, 'Pas convaincu') + dot(COL.adopted, 'Convaincu'))
+    + `<div class="legend-item"><div class="legend-dot" style="border:1.5px solid ${COL.immune}"></div>Réfractaire</div>`
+    + `<div class="legend-item"><div class="legend-line" style="background:#a855f7"></div>Lien à longue distance</div>`;
+}
+
+// ── Événements ────────────────────────────────────────────────
+// Changer le réseau ou le modèle relance la contagion depuis le même foyer :
+// la courbe de l'essai précédent reste affichée en gris pour comparer.
+['s-size', 's-long', 's-immune'].forEach(id => {
+  g(id).addEventListener('input', syncUI);
+  g(id).addEventListener('change', () => { rebuild(); restartFromFoyer(); });
+});
+['s-beta', 's-dur', 's-theta'].forEach(id => {
+  g(id).addEventListener('input', syncUI);
+  g(id).addEventListener('change', restartFromFoyer);
+});
+g('s-speed').addEventListener('input', syncUI);
+
+function setModel(m) {
+  if (model === m) return;
+  model = m; prev = null; run = null;
+  syncUI(); restartFromFoyer();
+}
+g('m-simple').addEventListener('click',  () => setModel('simple'));
+g('m-complex').addEventListener('click', () => setModel('complex'));
+
+g('btn-shortcuts').addEventListener('click', () => {
+  g('s-long').value = +g('s-long').value > 0 ? 0 : 40;
+  syncUI(); rebuild(); restartFromFoyer();
+});
+g('btn-immune').addEventListener('click', () => {
+  g('s-immune').value = +g('s-immune').value > 0 ? 0 : 35;
+  syncUI(); rebuild(); restartFromFoyer();
+});
+g('btn-newnet').addEventListener('click', () => {
+  netSeed = (Math.random() * 1e9) | 0;
+  prev = null; run = null;
+  rebuild(); restartFromFoyer();
+});
+g('btn-replay').addEventListener('click', restartFromFoyer);
+g('btn-random').addEventListener('click', () => startRun(randomCenter()));
+
+g('tog-run').addEventListener('change',   () => { simOn     = g('tog-run').checked; });
+g('tog-links').addEventListener('change', () => { showLinks = g('tog-links').checked; });
+g('tog-flash').addEventListener('change', () => { showFlash = g('tog-flash').checked; });
+
+// Pointeur (souris, doigt, stylet) : toucher une personne lance un foyer
+let downX = 0, downY = 0;
+canvas.addEventListener('pointerdown', e => { downX = e.offsetX; downY = e.offsetY; });
+canvas.addEventListener('pointerup', e => {
+  if (Math.hypot(e.offsetX - downX, e.offsetY - downY) > 10) return;
+  const i = nearestNode(e.offsetX, e.offsetY, Math.max(net.s * 1.2, 24));
+  if (i >= 0) startRun(i);
+});
+canvas.addEventListener('pointermove', e => {
+  hover = e.pointerType === 'mouse' ? nearestNode(e.offsetX, e.offsetY, net.s * 0.8) : -1;
+});
+canvas.addEventListener('pointerleave', () => { hover = -1; });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+// ── Redimensionnement ─────────────────────────────────────────
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = wrap.clientWidth; H = wrap.clientHeight;
+  canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  rebuild();
+  restartFromFoyer();
+}
+let resizeTimer = 0;
+window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(resize, 150); });
+
+// ── Boucle ────────────────────────────────────────────────────
+let lastT = performance.now(), fpsFrames = 0, fpsLast = lastT;
+function frame(now) {
+  const dt = Math.min(now - lastT, 100); lastT = now;
+  if (simOn && run && !run.done) {
+    stepAcc += dt * +g('s-speed').value / 1000;
+    let guard = 0;
+    while (stepAcc >= 1 && !run.done && guard++ < 4) { stepAcc -= 1; advance(now); }
+    if (stepAcc > 1) stepAcc = 1;
+  }
+  draw(now);
+
+  fpsFrames++;
+  if (now - fpsLast > 600) {
+    const fps = Math.round(fpsFrames / ((now - fpsLast) / 1000));
+    fpsFrames = 0; fpsLast = now;
+    g('counter').textContent = `${g('counter').dataset.net} · ${fps} fps`;
+  }
+  requestAnimationFrame(frame);
+}
+
+// ── Démarrage ─────────────────────────────────────────────────
+// Petit écran : moins de personnes, pour qu'elles restent lisibles
+{
+  const fit = Math.floor(wrap.clientWidth * wrap.clientHeight / (0.866 * 21 * 21) / 50) * 50;
+  if (fit < +g('s-size').value) g('s-size').value = Math.max(150, fit);
+}
+syncUI();
+resize();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
