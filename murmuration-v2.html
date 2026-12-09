@@ -6,6 +6,7 @@
   <title>Murmuration V2 — Fouloscopie</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐦</text></svg>">
   <script src="lib/pixi.min.js"></script>
+  <script src="lib/boids-core.js"></script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -497,17 +498,15 @@
 // Reynolds (1986) · Vortex Couzin (2002) · Polarisation Vicsek
 // ================================================================
 
-// ── SoA physique ─────────────────────────────────────────────────
+// ── Nuée (moteur partagé : lib/boids-core.js) ────────────────────
 const MAX_N = 3000;
-const posX = new Float32Array(MAX_N);
-const posY = new Float32Array(MAX_N);
-const velX = new Float32Array(MAX_N);
-const velY = new Float32Array(MAX_N);
-const accX = new Float32Array(MAX_N);
-const accY = new Float32Array(MAX_N);
-const domRule = new Uint8Array(MAX_N); // 0=sep 1=ali 2=coh
-const trails  = Array.from({ length: MAX_N }, () => []);
+const flock = FouloscopieBoids.createFlock(MAX_N);
+const { posX, posY, velX, velY, domRule } = flock;   // domRule : 0=sep 1=ali 2=coh
 let N = 0;
+
+// ParticleContainer ignore la propriété `visible` : un sprite inutilisé est
+// rangé très loin hors champ.
+const PARK = -1e6;
 
 // ── État global ──────────────────────────────────────────────────
 let selected   = -1;   // index boid, -1 = aucun
@@ -523,19 +522,6 @@ let fpsFrames  = 0, fpsLast = 0, lastFps = 60;
 
 let cam = { x: 0, y: 0, zoom: 1 / 3 };
 let mouseScreenX = 0, mouseScreenY = 0;
-
-// ── Grille spatiale (stocke des indices) ─────────────────────────
-const grid = {
-  cells: new Map(), cs: 100,
-  _k(cx, cy) { return (cx & 0x3FFF) | ((cy & 0x3FFF) << 14); },
-  clear() { this.cells.clear(); },
-  insert(i) {
-    const k = this._k(Math.floor(posX[i] / this.cs), Math.floor(posY[i] / this.cs));
-    let c = this.cells.get(k);
-    if (!c) { c = []; this.cells.set(k, c); }
-    c.push(i);
-  }
-};
 
 // ── Helpers ──────────────────────────────────────────────────────
 const g = id => document.getElementById(id);
@@ -587,228 +573,6 @@ function setBirdScale(divisor) {
   document.querySelectorAll('#scale-btns .bg-btn').forEach(b =>
     b.classList.toggle('active', +b.dataset.divisor === divisor)
   );
-}
-
-// ── Init boid ────────────────────────────────────────────────────
-function initBoid(i, W, H) {
-  posX[i] = Math.random() * W;
-  posY[i] = Math.random() * H;
-  const angle = Math.random() * Math.PI * 2;
-  const speed = 1.5 + Math.random() * 1.5;
-  velX[i] = Math.cos(angle) * speed;
-  velY[i] = Math.sin(angle) * speed;
-  accX[i] = 0; accY[i] = 0;
-  domRule[i] = 2;
-  trails[i].length = 0;
-}
-
-// ── Physics ──────────────────────────────────────────────────────
-function stepPhysics(params, predWX, predWY, predActive, flockCX, flockCY, W, H) {
-  const sepR2 = params.sepR * params.sepR;
-  const aliR2 = params.aliR * params.aliR;
-  const cohR2 = params.cohR * params.cohR;
-  const speed  = params.speed;
-  const f      = 0.09;
-  const cs     = grid.cs;
-
-  for (let i = 0; i < N; i++) {
-    const px = posX[i], py = posY[i];
-    const vx = velX[i], vy = velY[i];
-
-    let sepX = 0, sepY = 0, sepCnt = 0;
-    let aliX = 0, aliY = 0, aliCnt = 0;
-    let cohX = 0, cohY = 0, cohCnt = 0;
-
-    const maxR = Math.max(
-      params.sepOn ? params.sepR : 0,
-      params.aliOn ? params.aliR : 0,
-      params.cohOn ? params.cohR : 0
-    );
-    const x0 = Math.floor((px - maxR) / cs), x1 = Math.floor((px + maxR) / cs);
-    const y0 = Math.floor((py - maxR) / cs), y1 = Math.floor((py + maxR) / cs);
-
-    for (let cx = x0; cx <= x1; cx++) {
-      for (let cy = y0; cy <= y1; cy++) {
-        const cell = grid.cells.get(grid._k(cx, cy));
-        if (!cell) continue;
-        for (let ci = 0; ci < cell.length; ci++) {
-          const j = cell[ci];
-          if (j === i) continue;
-          const dx = posX[j] - px, dy = posY[j] - py;
-          const d2 = dx * dx + dy * dy;
-          if (params.sepOn && d2 > 0.01 && d2 < sepR2) {
-            sepX -= dx / d2; sepY -= dy / d2; sepCnt++;
-          }
-          if (params.aliOn && d2 < aliR2) {
-            aliX += velX[j]; aliY += velY[j]; aliCnt++;
-          }
-          if (params.cohOn && d2 < cohR2) {
-            cohX += posX[j]; cohY += posY[j]; cohCnt++;
-          }
-        }
-      }
-    }
-
-    // Steering forces
-    let sepFx = 0, sepFy = 0;
-    if (sepCnt > 0) {
-      const mx = sepX / sepCnt, my = sepY / sepCnt;
-      const m = Math.sqrt(mx * mx + my * my);
-      if (m > 0.0001) {
-        let sx = mx / m * speed - vx, sy = my / m * speed - vy;
-        const sl = Math.sqrt(sx * sx + sy * sy);
-        if (sl > f) { const r = f / sl; sx *= r; sy *= r; }
-        sepFx = sx * params.sepW; sepFy = sy * params.sepW;
-      }
-    }
-
-    let aliFx = 0, aliFy = 0;
-    if (aliCnt > 0) {
-      const mx = aliX / aliCnt, my = aliY / aliCnt;
-      const m = Math.sqrt(mx * mx + my * my);
-      if (m > 0.0001) {
-        let sx = mx / m * speed - vx, sy = my / m * speed - vy;
-        const sl = Math.sqrt(sx * sx + sy * sy);
-        if (sl > f) { const r = f / sl; sx *= r; sy *= r; }
-        aliFx = sx * params.aliW; aliFy = sy * params.aliW;
-      }
-    }
-
-    let cohFx = 0, cohFy = 0;
-    if (cohCnt > 0) {
-      const mx = cohX / cohCnt - px, my = cohY / cohCnt - py;
-      const m = Math.sqrt(mx * mx + my * my);
-      if (m > 0.0001) {
-        let sx = mx / m * speed - vx, sy = my / m * speed - vy;
-        const sl = Math.sqrt(sx * sx + sy * sy);
-        const fC = f * 0.6;
-        if (sl > fC) { const r = fC / sl; sx *= r; sy *= r; }
-        cohFx = sx * params.cohW; cohFy = sy * params.cohW;
-      }
-    }
-
-    accX[i] += sepFx + aliFx + cohFx;
-    accY[i] += sepFy + aliFy + cohFy;
-
-    // Dominant rule
-    const sm = sepFx * sepFx + sepFy * sepFy;
-    const am = aliFx * aliFx + aliFy * aliFy;
-    const cm = cohFx * cohFx + cohFy * cohFy;
-    if      (sm > am && sm > cm && sm > 2.5e-7) domRule[i] = 0;
-    else if (am > cm && am > 2.5e-7)            domRule[i] = 1;
-    else if (cm > 2.5e-7)                       domRule[i] = 2;
-
-    // Obstacles
-    for (const obs of obstacles) {
-      const dx = px - obs.x, dy = py - obs.y;
-      const d = Math.sqrt(dx * dx + dy * dy);
-      const buf = obs.r + 40;
-      if (d < buf && d > 0) {
-        let fx = dx / d * speed - vx, fy = dy / d * speed - vy;
-        const fl = Math.sqrt(fx * fx + fy * fy);
-        const maxPush = f * 4;
-        if (fl > maxPush) { const r = maxPush / fl; fx *= r; fy *= r; }
-        const fac = 1 - d / buf;
-        accX[i] += fx * fac; accY[i] += fy * fac;
-      }
-    }
-
-    // Predator flee + Couzin vortex
-    if (predActive) {
-      const dpx = px - predWX, dpy = py - predWY;
-      const d = Math.sqrt(dpx * dpx + dpy * dpy);
-      if (d < 160 && d > 0.01) {
-        const fm = speed / d;
-        let fx = dpx * fm - vx, fy = dpy * fm - vy;
-        const fl = Math.sqrt(fx * fx + fy * fy);
-        const maxF6 = f * 6;
-        if (fl > maxF6) { const r = maxF6 / fl; fx *= r; fy *= r; }
-        accX[i] += fx; accY[i] += fy;
-      }
-      const predDist = Math.sqrt((predWX - flockCX) * (predWX - flockCX) + (predWY - flockCY) * (predWY - flockCY));
-      if (predDist < 280) {
-        const toCX = flockCX - px, toCY = flockCY - py;
-        const tanX = -toCY * vortexDir, tanY = toCX * vortexDir;
-        const tm = Math.sqrt(tanX * tanX + tanY * tanY);
-        if (tm > 0.0001) {
-          const tx = tanX / tm * speed, ty = tanY / tm * speed;
-          let vfx = tx - vx, vfy = ty - vy;
-          const vfl = Math.sqrt(vfx * vfx + vfy * vfy);
-          const maxV = f * 1.8;
-          if (vfl > maxV) { const r = maxV / vfl; vfx *= r; vfy *= r; }
-          const strength = (1 - predDist / 280) * 1.4;
-          accX[i] += vfx * strength; accY[i] += vfy * strength;
-        }
-      }
-    }
-
-    // Wall avoidance — large margin, quadratic falloff, no bounce
-    if (borderWalls) {
-      const margin = Math.min(W, H) * 0.18;
-      const maxF = speed * 0.13;
-      if (px < margin) {
-        const t = 1 - px / margin;
-        accX[i] += maxF * t * t;
-      }
-      if (px > W - margin) {
-        const t = 1 - (W - px) / margin;
-        accX[i] -= maxF * t * t;
-      }
-      if (py < margin) {
-        const t = 1 - py / margin;
-        accY[i] += maxF * t * t;
-      }
-      if (py > H - margin) {
-        const t = 1 - (H - py) / margin;
-        accY[i] -= maxF * t * t;
-      }
-    }
-  }
-
-  // Integrate
-  for (let i = 0; i < N; i++) {
-    velX[i] += accX[i]; velY[i] += accY[i];
-    const vm = Math.sqrt(velX[i] * velX[i] + velY[i] * velY[i]);
-    if (vm > params.speed) { const r = params.speed / vm; velX[i] *= r; velY[i] *= r; }
-    posX[i] += velX[i]; posY[i] += velY[i];
-    accX[i] = 0; accY[i] = 0;
-
-    // Obstacle ejection
-    for (const obs of obstacles) {
-      const dx = posX[i] - obs.x, dy = posY[i] - obs.y;
-      const d = Math.sqrt(dx * dx + dy * dy);
-      if (d < obs.r + 4 && d > 0) {
-        const push = obs.r + 5;
-        posX[i] = obs.x + dx / d * push;
-        posY[i] = obs.y + dy / d * push;
-      }
-    }
-
-    // Wrap / Bounce
-    if (!borderWalls) {
-      const pad = 12;
-      if (posX[i] > W + pad) posX[i] = -pad;
-      if (posX[i] < -pad)    posX[i] = W + pad;
-      if (posY[i] > H + pad) posY[i] = -pad;
-      if (posY[i] < -pad)    posY[i] = H + pad;
-    } else {
-      // Silent clamp — no velocity reflection, the avoidance force handles direction
-      if (posX[i] < 0)  posX[i] = 0;
-      if (posX[i] > W)  posX[i] = W;
-      if (posY[i] < 0)  posY[i] = 0;
-      if (posY[i] > H)  posY[i] = H;
-    }
-  }
-}
-
-function calcPolarization() {
-  if (N === 0) return 0;
-  let sx = 0, sy = 0;
-  for (let i = 0; i < N; i++) {
-    const m = Math.sqrt(velX[i] * velX[i] + velY[i] * velY[i]);
-    if (m > 0.001) { sx += velX[i] / m; sy += velY[i] / m; }
-  }
-  return Math.sqrt(sx * sx + sy * sy) / N;
 }
 
 // ── Génération textures canvas ────────────────────────────────────
@@ -943,11 +707,11 @@ const world = new PIXI.Container();
 app.stage.addChild(world);
 
 const obsGfx  = new PIXI.Graphics();
-const trailGfx = new PIXI.Graphics();
+const vecGfx = new PIXI.Graphics();
 const predGfx  = new PIXI.Graphics();
 const zoneGfx  = new PIXI.Graphics();
 world.addChild(obsGfx);
-world.addChild(trailGfx);
+world.addChild(vecGfx);
 world.addChild(predGfx);
 world.addChild(zoneGfx);
 
@@ -970,10 +734,117 @@ const sprites = [];
 for (let i = 0; i < MAX_N; i++) {
   const sp = new PIXI.Sprite(birdTexture);
   sp.anchor.set(0.5);
-  sp.visible = false;
+  sp.x = sp.y = PARK;
   birdContainer.addChild(sp);
   sprites.push(sp);
 }
+
+// ── Traînées lumineuses (fondu d'image) ───────────────────────────
+// Deux textures de la taille de l'écran. À chaque image, l'ancienne est
+// recopiée dans la nouvelle — un peu atténuée et recalée sur la caméra —
+// puis chaque oiseau y dépose un trait lumineux. Le coût ne dépend ni du
+// nombre d'oiseaux ni de la longueur des traînées.
+function makeInkTexture() {
+  const c = document.createElement('canvas');
+  c.width = 16; c.height = 16;
+  const ctx = c.getContext('2d');
+  const gr = ctx.createRadialGradient(8, 8, 0, 8, 8, 8);
+  gr.addColorStop(0,   'rgba(255,255,255,1)');
+  gr.addColorStop(0.5, 'rgba(255,255,255,0.65)');
+  gr.addColorStop(1,   'rgba(255,255,255,0)');
+  ctx.fillStyle = gr;
+  ctx.fillRect(0, 0, 16, 16);
+  return PIXI.Texture.from(c);
+}
+
+// Un trait d'encre par oiseau ; ce conteneur n'est jamais affiché directement,
+// il est seulement dessiné dans la texture des traînées.
+const inkTexture   = makeInkTexture();
+const inkContainer = new PIXI.ParticleContainer(MAX_N, {
+  vertices: true, position: true, rotation: true, uvs: false, tint: true,
+});
+const inkSprites = [];
+for (let i = 0; i < MAX_N; i++) {
+  const sp = new PIXI.Sprite(inkTexture);
+  sp.anchor.set(0.5);
+  sp.x = sp.y = PARK;
+  inkContainer.addChild(sp);
+  inkSprites.push(sp);
+}
+
+let trailA = null, trailB = null;        // A = image précédente, B = image en cours
+let trailsLive = false;                  // faux : la prochaine image repart de zéro
+const trailPrev  = new PIXI.Sprite();    // recopie A dans B
+const trailView  = new PIXI.Sprite();    // affiche B à l'écran, en lumière ajoutée
+const trailDim   = new PIXI.Graphics();  // retire un cran de luminosité par image
+const trailBlank = new PIXI.Container();
+const camPrev    = { x: 0, y: 0, zoom: 1 };
+trailView.blendMode = PIXI.BLEND_MODES.ADD;
+trailView.alpha     = 0.6;
+trailView.visible   = false;
+trailDim.blendMode  = PIXI.BLEND_MODES.SUBTRACT;
+app.stage.addChildAt(trailView, app.stage.getChildIndex(world));
+
+function allocTrails() {
+  if (trailA) { trailA.destroy(true); trailB.destroy(true); }
+  const opt = { width: W, height: H, resolution: app.renderer.resolution };
+  trailA = PIXI.RenderTexture.create(opt);
+  trailB = PIXI.RenderTexture.create(opt);
+  // Sans ce voile d'un cran (1/255), l'atténuation par multiplication laisserait
+  // un résidu qui ne s'éteint jamais (arrondi sur 8 bits).
+  trailDim.clear().beginFill(0xffffff, 1 / 255).drawRect(0, 0, W, H).endFill();
+  trailsLive = false;
+}
+
+function updateTrails(params, dt) {
+  if (!params.trails) {
+    if (trailsLive) { trailView.visible = false; trailsLive = false; }
+    return;
+  }
+  if (!trailA) allocTrails();
+
+  // Encre : un trait par oiseau, de sa position précédente à sa position actuelle
+  const width = Math.max(2.2 / birdScaleDivisor, 1.3 / cam.zoom);   // ≥ 1,3 px à l'écran
+  const TINT_SEP = 0xff5a5a, TINT_ALI = 0x5ad25a, TINT_COH = 0x4a9eff, TINT_DEF = 0xc8d2f0;
+  for (let i = 0; i < N; i++) {
+    const sp = inkSprites[i];
+    const vx = velX[i], vy = velY[i];
+    const dist = Math.sqrt(vx * vx + vy * vy) * dt;
+    sp.x = posX[i] - vx * dt * 0.5;
+    sp.y = posY[i] - vy * dt * 0.5;
+    sp.rotation = Math.atan2(vy, vx) + Math.PI * 0.5;
+    sp.scale.set(width / 10, (dist + width) / 10);
+    sp.tint = !params.colors ? TINT_DEF
+            : domRule[i] === 0 ? TINT_SEP : domRule[i] === 1 ? TINT_ALI : TINT_COH;
+  }
+
+  [trailA, trailB] = [trailB, trailA];
+  if (trailsLive) {
+    // Recalage : un point du monde garde sa place à l'écran même si la caméra bouge
+    const k = cam.zoom / camPrev.zoom;
+    trailPrev.texture = trailA;
+    trailPrev.scale.set(k);
+    trailPrev.position.set(cam.x - k * camPrev.x, cam.y - k * camPrev.y);
+    // Il reste 5 % de la lumière après `trailLen` images
+    trailPrev.alpha = Math.pow(0.05, dt / params.trailLen);
+    app.renderer.render(trailPrev, { renderTexture: trailB, clear: true });
+    app.renderer.render(trailDim,  { renderTexture: trailB, clear: false });
+  } else {
+    app.renderer.render(trailBlank, { renderTexture: trailB, clear: true });
+  }
+  inkContainer.position.set(cam.x, cam.y);
+  inkContainer.scale.set(cam.zoom);
+  app.renderer.render(inkContainer, { renderTexture: trailB, clear: false });
+
+  trailView.texture = trailB;
+  trailView.visible = true;
+  camPrev.x = cam.x; camPrev.y = cam.y; camPrev.zoom = cam.zoom;
+  trailsLive = true;
+}
+
+// Environnement transmis au moteur à chaque image
+const env = { W: 0, H: 0, walls: true, obstacles: [], pred: null, vortexDir: 1 };
+const predPos = { x: 0, y: 0 };
 
 // HUD (screen space)
 const hudContainer = new PIXI.Container();
@@ -1011,13 +882,15 @@ positionHUD();
 // ── Init boids ────────────────────────────────────────────────────
 const initParams = pr();
 N = initParams.count;
-for (let i = 0; i < N; i++) initBoid(i, worldW, worldH);
+for (let i = 0; i < N; i++) flock.spawn(i, worldW, worldH);
 
 // ── Resize ────────────────────────────────────────────────────────
 function onResize() {
   W = wrap.offsetWidth; H = wrap.offsetHeight;
   worldW = W * worldFactor; worldH = H * worldFactor;
   app.renderer.resize(W, H);
+
+  if (trailA) allocTrails();
 
   skyTexture.destroy(true);
   skyTexture = makeSkyTexture(W, H);
@@ -1359,8 +1232,6 @@ function setupUI() {
       const speed = 4 + Math.random() * 5;
       velX[i] = Math.cos(angle) * speed;
       velY[i] = Math.sin(angle) * speed;
-      accX[i] = 0; accY[i] = 0;
-      trails[i].length = 0;
     }
     selected = -1; followMode = false;
     g('tog-follow').checked = false;
@@ -1384,7 +1255,8 @@ function setupUI() {
     // Re-init all boids at current count
     const p2 = pr();
     N = p2.count;
-    for (let i = 0; i < N; i++) initBoid(i, worldW, worldH);
+    for (let i = 0; i < N; i++) flock.spawn(i, worldW, worldH);
+    trailsLive = false;   // les traînées repartent de zéro
     // If was in cinema mode, keep it; reset does NOT toggle cinema
   });
 }
@@ -1396,58 +1268,41 @@ g('btn-cinema').classList.add('active-gold');
 g('btn-cinema').innerHTML = '🎬 Quitter le cinéma <span style="color:#888;font-size:0.72rem">[C]</span>';
 
 // ── Ticker principal ──────────────────────────────────────────────
-app.ticker.add(() => {
+app.ticker.add((delta) => {
   frameCount++;
   const params = pr();
 
-  // 1. Adjust N
+  // Pas de temps : 1 à 60 Hz, 0,5 à 120 Hz, 2 à 30 Hz — les oiseaux gardent la
+  // même vitesse à l'écran. Plafonné si l'onglet a été mis en pause.
+  const dt = Math.min(delta, 3);
+
+  // 1. Nombre d'oiseaux
   const targetN = params.count;
   if (targetN > N) {
-    for (let i = N; i < targetN; i++) initBoid(i, worldW, worldH);
-    N = targetN;
+    for (let i = N; i < targetN; i++) flock.spawn(i, worldW, worldH);
   } else if (targetN < N) {
-    // Hide extra sprites, clear trails
-    for (let i = targetN; i < N; i++) trails[i].length = 0;
-    N = targetN;
-    if (selected >= N) { selected = -1; updateSelectedInfo(); }
+    for (let i = targetN; i < N; i++) {
+      sprites[i].x = sprites[i].y = PARK;
+      inkSprites[i].x = inkSprites[i].y = PARK;
+    }
+    if (selected >= targetN) { selected = -1; updateSelectedInfo(); }
   }
+  N = targetN;
 
-  // 2. Build grid
-  const maxR = Math.max(
-    params.sepOn ? params.sepR : 0,
-    params.aliOn ? params.aliR : 0,
-    params.cohOn ? params.cohR : 0
-  );
-  grid.cs = Math.max(maxR, 40);
-  grid.clear();
-  for (let i = 0; i < N; i++) grid.insert(i);
-
-  // 3. Predator world coords
-  let predWX = 0, predWY = 0, predActive = false;
-  let flockCX = 0, flockCY = 0;
-  if (predMode) {
+  // 2. Prédateur (coordonnées monde)
+  const predActive = predMode;
+  if (predActive) {
     const [wx, wy] = screenToWorld(mouseScreenX, mouseScreenY);
-    predWX = wx; predWY = wy; predActive = true;
-    for (let i = 0; i < N; i++) { flockCX += posX[i]; flockCY += posY[i]; }
-    if (N > 0) { flockCX /= N; flockCY /= N; }
-  }
-
-  // 4. Physics step
-  stepPhysics(params, predWX, predWY, predActive, flockCX, flockCY, worldW, worldH);
-
-  // 5. Trail update
-  if (params.trails) {
-    for (let i = 0; i < N; i++) {
-      const t = trails[i];
-      t.push(posX[i], posY[i]);
-      const maxLen = params.trailLen * 2; // 2 floats per point
-      while (t.length > maxLen) { t.shift(); t.shift(); }
-    }
+    predPos.x = wx; predPos.y = wy;
+    env.pred = predPos;
   } else {
-    for (let i = 0; i < N; i++) {
-      if (trails[i].length > 0) trails[i].length = 0;
-    }
+    env.pred = null;
   }
+
+  // 3. Physique (moteur partagé)
+  env.W = worldW; env.H = worldH;
+  env.walls = borderWalls; env.obstacles = obstacles; env.vortexDir = vortexDir;
+  flock.step(N, params, env, dt);
 
   // 6. Sky toggle (étoiles uniquement en mode nuit = ciel désactivé)
   skySprite.visible = params.sky;
@@ -1458,55 +1313,29 @@ app.ticker.add(() => {
   // Silhouette sombre sur ciel crépuscule, clair sur fond nuit
   const TINT_DEF = params.sky ? 0x0d0d18 : 0xc8d2f0;
   const TINT_SEL = 0xffe63c;
-  for (let i = 0; i < MAX_N; i++) {
+  for (let i = 0; i < N; i++) {
     const sp = sprites[i];
-    if (i < N) {
-      sp.visible = true;
-      sp.x = posX[i];
-      sp.y = posY[i];
-      sp.rotation = Math.atan2(velY[i], velX[i]) + Math.PI * 0.5;
-      if (i === selected) {
-        sp.tint = TINT_SEL;
-      } else if (params.colors) {
-        sp.tint = domRule[i] === 0 ? TINT_SEP : domRule[i] === 1 ? TINT_ALI : TINT_COH;
-      } else {
-        sp.tint = TINT_DEF;
-      }
+    sp.x = posX[i];
+    sp.y = posY[i];
+    sp.rotation = Math.atan2(velY[i], velX[i]) + Math.PI * 0.5;
+    if (i === selected) {
+      sp.tint = TINT_SEL;
+    } else if (params.colors) {
+      sp.tint = domRule[i] === 0 ? TINT_SEP : domRule[i] === 1 ? TINT_ALI : TINT_COH;
     } else {
-      sp.visible = false;
+      sp.tint = TINT_DEF;
     }
   }
 
-  // 8. Draw trails
-  trailGfx.clear();
-  if (params.trails) {
-    for (let i = 0; i < N; i++) {
-      const t = trails[i];
-      const pts = t.length / 2;
-      if (pts < 2) continue;
-      let cr, cg, cb;
-      if (!params.colors)      { cr = 200; cg = 210; cb = 240; }
-      else if (domRule[i] === 0) { cr = 255; cg = 90;  cb = 90; }
-      else if (domRule[i] === 1) { cr = 90;  cg = 210; cb = 90; }
-      else                       { cr = 74;  cg = 158; cb = 255; }
-      for (let k = 1; k < pts; k++) {
-        const frac = k / pts;
-        const alpha = frac * frac * 0.55;
-        const thick = frac * 2.2;
-        const col = (cr << 16) | (cg << 8) | cb;
-        trailGfx.lineStyle(thick, col, alpha);
-        trailGfx.moveTo(t[(k - 1) * 2], t[(k - 1) * 2 + 1]);
-        trailGfx.lineTo(t[k * 2],       t[k * 2 + 1]);
-      }
-    }
-  }
+  // 8. (les traînées sont dessinées après le réglage de la caméra, étape 15)
+  vecGfx.clear();
 
   // 9. Draw velocity vectors
   if (params.vectors) {
     for (let i = 0; i < N; i++) {
-      trailGfx.lineStyle(1, 0xffe63c, 0.55);
-      trailGfx.moveTo(posX[i], posY[i]);
-      trailGfx.lineTo(posX[i] + velX[i] * 10, posY[i] + velY[i] * 10);
+      vecGfx.lineStyle(1, 0xffe63c, 0.55);
+      vecGfx.moveTo(posX[i], posY[i]);
+      vecGfx.lineTo(posX[i] + velX[i] * 10, posY[i] + velY[i] * 10);
     }
   }
 
@@ -1593,17 +1422,18 @@ app.ticker.add(() => {
 
   // 14. Camera follow
   if (followMode && selected >= 0 && selected < N) {
-    const tz = 3.5;
-    cam.zoom += (tz - cam.zoom) * 0.07;
-    cam.x += (W / 2 - posX[selected] * cam.zoom - cam.x) * 0.07;
-    cam.y += (H / 2 - posY[selected] * cam.zoom - cam.y) * 0.07;
+    const tz = 3.5, ease = 1 - Math.pow(0.93, dt);
+    cam.zoom += (tz - cam.zoom) * ease;
+    cam.x += (W / 2 - posX[selected] * cam.zoom - cam.x) * ease;
+    cam.y += (H / 2 - posY[selected] * cam.zoom - cam.y) * ease;
   }
 
   // 15. Apply camera to world
   world.x = cam.x; world.y = cam.y; world.scale.set(cam.zoom);
+  updateTrails(params, dt);
 
   // 16. Update HUD
-  phi += (calcPolarization() - phi) * 0.06;
+  phi += (flock.polarization(N) - phi) * 0.06;
   drawPolarizationGauge(phi);
 
   phiText.text = phi.toFixed(2);
