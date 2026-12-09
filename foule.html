@@ -10,14 +10,24 @@
     body {
       background: #07071a; color: #e0e0f0;
       font-family: 'Segoe UI', system-ui, sans-serif;
-      display: flex; height: 100vh; overflow: hidden;
+      display: flex; height: 100vh; height: 100dvh; overflow: hidden;
     }
     #canvas-wrap {
       flex: 1; position: relative; overflow: hidden;
       cursor: crosshair;
     }
     #canvas-wrap.cur-erase { cursor: cell; }
-    #canvas-wrap canvas { display: block; }
+    #canvas-wrap canvas { display: block; touch-action: none; }
+    #canvas-wrap { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+
+    /* ── TÉLÉPHONE : le panneau passe sous la simulation ── */
+    @media (max-width: 700px) {
+      body { flex-direction: column; }
+      #panel {
+        width: 100%; min-width: 0; height: 46%; flex-shrink: 0;
+        border-left: none; border-top: 1px solid rgba(255,255,255,0.08);
+      }
+    }
 
     #panel {
       width: 290px; min-width: 290px;
@@ -1022,18 +1032,41 @@ function resize() {
   flowDirty = true;
 }
 
-// ── Souris ────────────────────────────────────────────────────
-canvas.addEventListener('mousedown', e => {
-  drawing = true; paint(e.offsetX, e.offsetY);
-});
-canvas.addEventListener('mousemove', e => {
-  mouseX = e.offsetX; mouseY = e.offsetY;
-  if (drawing) paint(e.offsetX, e.offsetY);
-});
+// ── Pointeur : souris, doigt ou stylet ────────────────────────
+// Le tracé relie les positions successives : un geste rapide ne laisse pas de trous.
+let lastPX = 0, lastPY = 0;
+function strokeTo(x, y) {
+  const dist = Math.hypot(x - lastPX, y - lastPY);
+  const steps = Math.max(1, Math.ceil(dist / (CELL * 0.5)));
+  for (let k = 1; k <= steps; k++) {
+    paint(lastPX + (x - lastPX) * k / steps, lastPY + (y - lastPY) * k / steps);
+  }
+  lastPX = x; lastPY = y;
+}
 // Fin d'un tracé : nouvelle phase de mesure du débit
 const endStroke = () => { if (drawing) markPhase('✏️'); drawing = false; };
-canvas.addEventListener('mouseup',    endStroke);
-canvas.addEventListener('mouseleave', () => { endStroke(); mouseX = -999; });
+
+canvas.addEventListener('pointerdown', e => {
+  if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* pointeur déjà relâché */ }
+  mouseX = lastPX = e.offsetX; mouseY = lastPY = e.offsetY;
+  drawing = true;
+  paint(e.offsetX, e.offsetY);
+});
+canvas.addEventListener('pointermove', e => {
+  if (!e.isPrimary) return;
+  mouseX = e.offsetX; mouseY = e.offsetY;
+  if (drawing) strokeTo(e.offsetX, e.offsetY);
+});
+const pointerEnd = e => {
+  if (!e.isPrimary) return;
+  endStroke();
+  if (e.pointerType !== 'mouse') mouseX = -999;   // pas de curseur fantôme après un toucher
+};
+canvas.addEventListener('pointerup',     pointerEnd);
+canvas.addEventListener('pointercancel', pointerEnd);
+canvas.addEventListener('pointerleave',  () => { if (!drawing) mouseX = -999; });
+canvas.addEventListener('contextmenu',   e => e.preventDefault());
 
 function paint(mx, my) {
   const val = tool === 'wall' ? WALL : tool === 'exit' ? EXIT : tool === 'erase' ? EMPTY : 'pilier';
