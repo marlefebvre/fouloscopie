@@ -186,7 +186,7 @@
   <div class="section">
     <div class="section-label">Phénomènes pédagogiques</div>
     <button class="btn" id="btn-panic">⚡ Faster-is-Slower (panique)</button>
-    <button class="btn" id="btn-pilier-auto">🔵 Placer le pilier fluidifiant</button>
+    <button class="btn" id="btn-pilier-auto">🔵 Tester un pilier devant la sortie</button>
     <button class="btn" id="btn-respawn">↺ Réinitialiser les agents</button>
   </div>
 
@@ -1135,7 +1135,7 @@ function placePillar(dist = PILLAR_DIST, off = PILLAR_OFF, rad = PILLAR_RAD) {
 g('btn-pilier-auto').addEventListener('click', () => {
   if (!placePillar()) return;
   markPhase('🔵');
-  g('status-box').textContent = '🔵 Pilier fluidifiant placé (Helbing, Farkas & Vicsek, 2000). Posé à 2 m devant la porte, légèrement de côté, il encaisse une partie de la poussée de la foule. En panique il peut améliorer le débit ; en marche normale il gêne. Comparez les deux moyennes sous la courbe.';
+  g('status-box').textContent = '🔵 Pilier placé à 2 m devant la porte, légèrement de côté (Helbing, Farkas & Vicsek, 2000) : il encaisse une partie de la poussée de la foule. Dans cette simulation, le gain en panique est faible et irrégulier ; en marche normale, le pilier gêne. Comparez les deux moyennes sous la courbe.';
 });
 
 g('btn-respawn').addEventListener('click', () => {
